@@ -5,7 +5,9 @@ set -euo pipefail
 MAKE=${MAKE:-make}
 ${MAKE} .depend > /dev/null
 # Use the existing Make dependency closure. C translations are checked in;
-# installation neither regenerates them nor probes a clightgen executable.
+# installation neither regenerates them nor probes a clightgen executable:
+# the literal CLIGHTGEN value only makes the dry-run lines recognizable so
+# that the example .c sources stay in the closure, exactly as before.
 # The selected semantics export uses absolute paths and is not installed with VST.
-${MAKE} -Bn -o .depend -o _CoqProject -o _CoqProject-export veric floyd $1 | \
- awk '/^echo COQC / && $NF !~ /^\// {print $NF}'
+${MAKE} CLIGHTGEN=CLIGHTGEN -Bn -o .depend -o _CoqProject -o _CoqProject-export veric floyd $1 | \
+ awk '/^echo COQC / && $NF !~ /^\// {print $NF} /^CLIGHTGEN /{print $NF}'

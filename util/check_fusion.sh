@@ -4,7 +4,8 @@ set -euo pipefail
 root=$(realpath "$(dirname "$0")/..")
 prefix=${OPAM_SWITCH_PREFIX:?Use opam exec --switch=...}
 vst=$(realpath "${1:-$prefix/lib/coq/user-contrib/VST}")
-semantics=${SEMANTICS_DIR:-$(awk -F= '$1 == "VST_SEMANTICS_DIR" {print $2}' "$vst/VST.config")}
+# VST.config 只在 semantics 模式安装中带 VST_SEMANTICS_DIR；旧模式安装或部分安装根没有该文件。
+semantics=${SEMANTICS_DIR:-$(awk -F= '$1 == "VST_SEMANTICS_DIR" {print $2}' "$vst/VST.config" 2>/dev/null || true)}
 base_args=()
 if [ -n "$semantics" ]; then
   test -f "$semantics/compcert/cfrontend/Clight.vo"
