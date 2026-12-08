@@ -1,6 +1,6 @@
 opam-version: "2.0"
 name: "coq-vst"
-version: "2.16-fmv1"
+version: "2.16-ccv-forge-fusion.1"
 synopsis: "VST with optional exact stores and reusable integer views"
 maintainer: "CCV toolchain maintainers"
 authors: ["VST team" "CCV fusion contributors"]
@@ -30,6 +30,10 @@ run-test: [
   [make "-j%{jobs}%" "test-fusion" "COMPCERT=semantics" "ZLIST=bundled" "BITSIZE=64"]
 ]
 description: """
-This fork consumes the switch-installed ClightForge libraries and manifest.
-The package builds its own zlist and needs no external semantics export.
+This fork builds against the semantics component of a ClightForge release as
+installed by the clightforge package of the same switch (lib/coq/user-contrib/
+{compcert,Flocq} and share/clightforge/semantics.json); the caller passes no
+SEMANTICS_DIR. The package builds its own zlist. The official-CompCert build
+modes remain available from source (COMPCERT=platform); their opam recipe is
+coq-vst.opam on fusion/vst-2.16.
 """

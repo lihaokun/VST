@@ -2,10 +2,15 @@
 
 ## ClightForge semantics build
 
-This fork consumes a separately exported ClightForge semantics component,
-including its Flocq libraries. Set `SEMANTICS_DIR` to the persistent export
-root before Make or opam builds. The default build/install requires no full
-official CompCert package, `clightgen`, or `ccomp`.
+This fork builds VST against the Clight semantics component of a ClightForge
+release (CompCert 3.17 Clight files plus Flocq). By default the component comes
+from the switch-installed `clightforge` opam package; a manual `make
+semantics-export` directory is selected with `SEMANTICS_DIR`. The default
+build/install requires no official CompCert package, `clightgen`, or `ccomp`.
+This is the `dev` line, package `coq-vst` version `2.16-ccv-forge-fusion.1`. The
+official-CompCert line is the same source on `release/compcert`
+(`2.16-ccv-fusion.1`, `COMPCERT=platform` and friends); both build the same
+library, proof API and Fusion interface.
 See [the build instructions](BUILD_ORGANIZATION.md#this-fork-clightforge-semantics-default).
 Soundness, VSU, Fusion and the existing concurrency dependency closure are retained.
 
@@ -63,8 +68,8 @@ The [LICENSE](LICENSE) file has information about copyright, licensing, and perm
 ## How to install:
 
 For this fork, follow [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
-The [Fusion guide](doc/fusion.md) describes the proof API and its original
-official-CompCert environment; use the component build instructions above here.
+The [Fusion guide](doc/fusion.md) describes the proof API, its original
+official-CompCert environment and that line's opam install (`release/compcert`).
 
 ## Documentation:
 
