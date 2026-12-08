@@ -1,5 +1,23 @@
 ![Verified Software Toolchain](chain.jpg)
 
+## Two lines: ClightForge semantics (default) and official CompCert
+
+This fork builds VST against the Clight semantics component of a ClightForge
+release (CompCert 3.17 Clight files plus Flocq) or, unchanged, against the
+official CompCert packages. The Makefile default is `COMPCERT=semantics`: the
+component comes from the switch-installed `clightforge` opam package, or from a
+manual `make semantics-export` directory selected with `SEMANTICS_DIR`; this
+needs no official CompCert package, `clightgen`, or `ccomp`. The official-CompCert
+modes (`COMPCERT=platform` and friends) remain explicit options on the same
+source. Both build the same library, proof API and Fusion interface.
+
+The two lines are published as the same opam package `coq-vst` under different
+versions: ClightForge line — branch `dev`, `2.16-ccv-forge-fusion.1`; official
+CompCert line — branch `release/compcert`, `2.16-ccv-fusion.1`, which differs
+from `dev` only in `coq-vst.opam` and `VERSION`. Select a line by pin.
+See [the build instructions](BUILD_ORGANIZATION.md#this-fork-clightforge-semantics-default).
+Soundness, VSU, Fusion and the existing concurrency dependency closure are retained.
+
 ## Fusion: exact stores and overlapping integer views
 
 This branch extends **VST 2.16** to verify code that writes a wide integer and
@@ -29,9 +47,10 @@ The extensions currently provide:
 **Start with [the Fusion API and build guide](doc/fusion.md)**: module structure
 (§2), theorem signatures and prerequisites (§3–4), proof composition and the
 representation distinction (§5), installation/update (§6), and tests (§7).
-The maintained branch is **`fusion/vst-2.16`**, with one complete public interface.
+Fusion originated on **`fusion/vst-2.16`**, with one complete public interface.
 The currently validated environment is x86-64 little-endian, Rocq 9.0.0 and
-CompCert 3.17.
+CompCert 3.17 semantics supplied by ClightForge. See the
+[component build acceptance record](doc/clightforge-build.md).
 
 ## Upstream VST
 
@@ -52,8 +71,9 @@ The [LICENSE](LICENSE) file has information about copyright, licensing, and perm
 
 ## How to install:
 
-For this Fusion branch, follow [the standard opam instructions in the Fusion guide](doc/fusion.md).
-For general VST build options, see [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+For this fork, follow [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+The [Fusion guide](doc/fusion.md) describes the proof API, its original
+official-CompCert environment and that line's opam install (`release/compcert`).
 
 ## Documentation:
 

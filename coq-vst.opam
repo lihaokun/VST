@@ -1,6 +1,6 @@
 opam-version: "2.0"
 name: "coq-vst"
-version: "2.16-fmv1"
+version: "2.16-ccv-forge-fusion.1"
 synopsis: "VST with optional exact stores and reusable integer views"
 maintainer: "CCV toolchain maintainers"
 authors: ["VST team" "CCV fusion contributors"]
@@ -10,19 +10,30 @@ bug-reports: "https://github.com/lihaokun/VST/issues"
 dev-repo: "git+https://github.com/lihaokun/VST.git"
 depends: [
   "ocaml" {= "4.14.2"}
-  "coq" {= "9.0.0"}
   "coq-core" {= "9.0.0"}
-  "coq-stdlib" {= "9.0.0"}
-  "coq-compcert" {= "3.17"}
-  "coq-flocq" {= "4.2.2"}
-  "coq-vst-zlist" {= "2.13"}
+  "rocq-stdlib" {= "9.0.0"}
+  "conf-python-3"
+  "clightforge" {= "0.1.0+pkg3"}
+]
+conflicts: ["coq-vst-zlist" "coq-compcert" "coq-flocq"]
+build-env: [
+  [SEMANTICS_DIR = "%{lib}%/coq/user-contrib"]
+  [SEMANTICS_MANIFEST = "%{share}%/clightforge/semantics.json"]
 ]
 build: [
-  [make "-j%{jobs}%" "vst" "INSTALLDIR=%{lib}%/coq/user-contrib/VST" "COQBIN=%{bin}%/" "COMPCERT=platform" "ZLIST=platform" "BITSIZE=64"]
+  [make "-j%{jobs}%" "vst" "progs64" "INSTALLDIR=%{lib}%/coq/user-contrib/VST" "COQBIN=%{bin}%/" "COMPCERT=semantics" "ZLIST=bundled" "BITSIZE=64"]
 ]
 install: [
-  [make "install" "INSTALLDIR=%{lib}%/coq/user-contrib/VST" "COQBIN=%{bin}%/" "COMPCERT=platform" "ZLIST=platform" "BITSIZE=64"]
+  [make "install" "INSTALLDIR=%{lib}%/coq/user-contrib/VST" "COQBIN=%{bin}%/" "COMPCERT=semantics" "ZLIST=bundled" "BITSIZE=64"]
 ]
 run-test: [
-  [make "-j%{jobs}%" "test-fusion" "COMPCERT=platform" "ZLIST=platform" "BITSIZE=64"]
+  [make "-j%{jobs}%" "test-fusion" "COMPCERT=semantics" "ZLIST=bundled" "BITSIZE=64"]
 ]
+description: """
+This fork builds against the semantics component of a ClightForge release as
+installed by the clightforge package of the same switch (lib/coq/user-contrib/
+{compcert,Flocq} and share/clightforge/semantics.json); the caller passes no
+SEMANTICS_DIR. The package builds its own zlist. The official-CompCert build
+modes remain available from source (COMPCERT=platform); their opam recipe is
+coq-vst.opam on fusion/vst-2.16.
+"""
