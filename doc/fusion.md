@@ -29,6 +29,11 @@ VSU 组合使用。公共接口包括精确 store、memval 前缀借用与拼接
 正常用户在 `proofauto` 环境下额外导入 `FusionStore` 即可。不必去 test 目录找 `.v`，
 也不必展开 `yesat`、`jam` 或逐地址的 rmap 所有权来做一次普通低字读取。
 
+`make assumptions.txt` 依次检查两层可靠性。`floyd/tcb.v` 检查实例化后的
+`MainTheorem.CSHL_Sound.semax_prog_sound`（Floyd → Veric），可单独运行 `make check-floyd-assumptions`。
+赋值分支已包含 exact store 的语义证明。`veric/tcb.v` 检查 `VST_sound`（Veric → Clight 安全性）。
+Floyd 层允许原版 VST 2.16 该定理的假设子集。公开派生规则、视图和客户端另在安装回归中检查。
+
 ## 3. 面向用户的数值视图
 
 以下名字是当前明确提供的 API：

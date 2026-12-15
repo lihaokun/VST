@@ -13,6 +13,33 @@ MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
            "FusionStore", "SeparationLogicAsLogicSoundness")
 
 
+class FloydAssumptionTests(unittest.TestCase):
+    def test_floyd_assumption_controls(self):
+        prefix = Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent"))
+        if not (prefix / "lib/coq/user-contrib/VST/floyd/SeparationLogicAsLogicSoundness.vo").is_file():
+            self.skipTest("requires an installed Floyd library")
+        cases = [
+            ("Print Assumptions VST.msl.Axioms.prop_ext.", None),
+            ("Module Other. Module Axioms. Axiom prop_ext : True. End Axioms. End Other.\n"
+             "Import Other.\nPrint Assumptions Other.Axioms.prop_ext.", "Unexpected Floyd assumption:"),
+            ("Unset Guard Checking.\n"
+             "Fixpoint probe (n : nat) := match n with O => O | S k => S (probe k) end.\n"
+             "Set Guard Checking.\nPrint Assumptions probe.", "is assumed to be guarded"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "audit.v"
+            for query, error in cases:
+                with self.subTest(query=query):
+                    probe.write_text("Require VST.floyd.SeparationLogicAsLogicSoundness.\n"
+                                     "Set Printing Width 1000000.\n" + query + "\n")
+                    result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", probe,
+                                             prefix / "bin/coqtop"], cwd=tmp, capture_output=True,
+                                            text=True, timeout=60)
+                    self.assertEqual(result.returncode, int(error is not None), result.stderr)
+                    if error:
+                        self.assertIn(error, result.stderr)
+
+
 class BuildTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_unsupported_external_version_is_rejected(self):

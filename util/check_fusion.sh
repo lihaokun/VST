@@ -24,20 +24,12 @@ cp "$root"/progs64/fusion/*.v "$work/"
   done
   "$prefix/bin/coq_makefile" "${args[@]}" ./*.v -o Makefile.coq
   make -f Makefile.coq -j2
-  "$prefix/bin/coqtop" -q -quiet "${args[@]}" < "$root/util/fusion/audit.coq" > audit.log 2>&1
-  if grep -Eq 'Error:|Anomaly:|Warning:' audit.log; then cat audit.log >&2; exit 1; fi
-  awk '/^[A-Za-z_][A-Za-z_0-9.]*[[:space:]]*:/ {
-    sub(/[[:space:]]*:.*/, "")
-    if ($0 == "prop_ext") $0 = "Axioms.prop_ext"
-    if ($0 == "functional_extensionality_dep") $0 = "FunctionalExtensionality.functional_extensionality_dep"
-    if ($0 != "Axioms") print
-  }' audit.log | sort -u > audit.names
-  diff -u "$root/util/fusion/assumptions.allowlist" audit.names
-  # 客户端根不得借用包级 soundness 的 Events 关系参数。
-  "$prefix/bin/coqtop" -q -quiet "${args[@]}" < "$root/util/fusion/client-audit.coq" > clients.log 2>&1
-  if grep -Eq 'Error:|Anomaly:|Warning:|Events\.(external_functions_sem|inline_assembly_sem)' clients.log; then
-    cat clients.log >&2; exit 1
-  fi
+  # 与源码树共用 Floyd 的可靠性检查。API 和客户端属于另行验证的使用方。
+  for probe in floyd/tcb.v util/fusion/audit.coq; do
+    bash "$root/util/check_floyd_assumptions.sh" "$root/$probe" "$prefix/bin/coqtop" "${args[@]}"
+  done
+  bash "$root/util/check_floyd_assumptions.sh" --client "$root/util/fusion/client-audit.coq" \
+    "$prefix/bin/coqtop" "${args[@]}"
   "$prefix/bin/coqchk" -silent "${args[@]}" VST.progs64.fusion.fusion_checks VST.progs64.fusion.views_client
 )
 printf '%s\n' 'Fusion installed clients, assumptions and coqchk: PASS'

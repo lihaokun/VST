@@ -1019,7 +1019,12 @@ memmgr:  floyd/proofauto.vo floyd/library.vo floyd/VSU.vo
 
 nothing: # need this target for the degenerate case of "make -tk */*.vo" in coq-action.yml
 
-assumptions.txt: veric/tcb.vo
+# The existing CI target checks both steps of the soundness argument.
+.PHONY: check-floyd-assumptions
+check-floyd-assumptions: floyd/SeparationLogicAsLogicSoundness.vo
+	bash util/check_floyd_assumptions.sh floyd/tcb.v $(COQTOP) $(COQFLAGS)
+
+assumptions.txt: veric/tcb.vo check-floyd-assumptions
 	$(COQC) $(COQFLAGS) veric/tcb.v > assumptions.txt
 	bash util/check_assumptions.sh
 
