@@ -130,7 +130,8 @@ opam exec --switch=vst-fusion -- make -j2 vst test-fusion ZLIST=platform BITSIZE
 opam exec --switch=vst-fusion -- make test-fusion-installed ZLIST=platform BITSIZE=64
 ```
 
-普通 `make test BITSIZE=64` 也编译 `progs64/fusion/` 的回归；原 `make vst/install` 是库构建安装的唯一入口。
+普通 `make test BITSIZE=64` 也编译 `progs64/fusion/` 的回归客户端。`make install` 安装库和普通样例，不安装这些客户端。
 `test-fusion-installed` 在独立目录重新编译客户端、审计 assumptions 并运行 coqchk，不修改安装环境。
 开发者可显式指定 `FUSION_VST_ROOT=<staging/VST>` 核候选安装，不能据源码中的模块推断已安装能力。
 候选用正常 `make install INSTALLDIR=<staging/VST>`，其 zlist 是所选环境的独立依赖。
+若指定安装根或当前 switch 的 `user-contrib/VST` 残留旧客户端，检查会报错。请使用全新的安装根和不含旧客户端的 switch。

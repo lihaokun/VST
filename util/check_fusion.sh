@@ -7,6 +7,14 @@ vst=$(realpath "${1:-$prefix/lib/coq/user-contrib/VST}")
 for module in FusionExact FusionExactSem FusionMemvals FusionViews64 FusionStore SeparationLogicAsLogicSoundness; do
   test -f "$vst/floyd/$module.vo" || { printf 'Missing installed module: %s\n' "$module" >&2; exit 1; }
 done
+# 即使显式指定 staging 根，Rocq 也会搜索当前 switch 的 user-contrib。
+for lib in "$vst" "$prefix/lib/coq/user-contrib/VST"; do
+  for client in "$lib"/progs64/fusion/*.{v,vo,vos}; do
+    [[ -f "$client" ]] || continue
+    printf 'Stale Fusion client: %s. Use a clean VST install root and switch.\n' "$client" >&2
+    exit 1
+  done
+done
 unset COQPATH ROCQPATH COQLIB ROCQLIB COQCORELIB ROCQCORELIB CAML_LD_LIBRARY_PATH OCAMLPATH
 unset MAKEFLAGS MAKEFILES GNUMAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL MAKE COQC COQTOP COQDEP COQFLAGS COQBIN OTHERFLAGS ROCQ
 export PATH="$prefix/bin:$PATH"

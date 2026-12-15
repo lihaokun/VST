@@ -103,6 +103,38 @@ class BuildTests(unittest.TestCase):
             self.assertIn("missing_fusion_regression.vo", result.stderr)
             self.assertFalse((dest / "VERSION").exists())
 
+    @unittest.skipUnless((Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent")) /
+                          "lib/coq/user-contrib/compcert/compcert.config").is_file(),
+                         "requires an official CompCert in the opam switch")
+    def test_install_manifest_excludes_fusion_clients(self):
+        result = subprocess.run([
+            "make", "-o", ".depend", "print_install_files",
+            "--eval=print_install_files: ; @printf '%s\\n' $(INSTALL_FILES)",
+            "COMPCERT=platform", "ZLIST=platform", "BITSIZE=64"],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = result.stdout.splitlines()
+        self.assertIn("floyd/FusionStore.vo", files)
+        self.assertIn("progs64/reverse.vo", files)
+        self.assertEqual([f for f in files if f.startswith("progs64/fusion/")], [])
+
+    def test_stale_clients_in_install_or_switch_are_rejected(self):
+        for location in ("VST", "lib/coq/user-contrib/VST"):
+            with self.subTest(location=location), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "VST"
+                (root / "floyd").mkdir(parents=True)
+                for module in MODULES:
+                    (root / "floyd" / (module + ".vo")).touch()
+                client = Path(tmp) / location / "progs64/fusion/views_client.vo"
+                client.parent.mkdir(parents=True)
+                client.touch()
+                result = subprocess.run(["bash", str(ROOT / "util/check_fusion.sh"), str(root)],
+                                        cwd=ROOT, env={**os.environ, "OPAM_SWITCH_PREFIX": tmp},
+                                        capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"Stale Fusion client: {client}", result.stderr)
+                self.assertTrue(client.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
