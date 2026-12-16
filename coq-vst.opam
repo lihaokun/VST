@@ -16,7 +16,6 @@ depends: [
   "coq-compcert" {= "3.17"}
   "coq-flocq" {= "4.2.2"}
   "coq-vst-zlist" {= "2.13"}
-  "conf-python-3" {with-test}
 ]
 build: [
   [make "-j%{jobs}%" "vst" "INSTALLDIR=%{lib}%/coq/user-contrib/VST" "COQBIN=%{bin}%/" "COMPCERT=platform" "ZLIST=platform" "BITSIZE=64"]

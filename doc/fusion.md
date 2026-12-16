@@ -128,7 +128,7 @@ opam upgrade --switch=vst-fusion --skip-updates coq-vst
 
 ## 7. 构建与回归
 
-从 VST 根目录在匹配的 opam 环境中运行（公理检查需要 Python 3）：
+从 VST 根目录在匹配的 opam 环境中运行：
 
 ```sh
 opam exec --switch=vst-fusion -- make -j2 test ZLIST=platform BITSIZE=64
@@ -136,7 +136,7 @@ opam exec --switch=vst-fusion -- make assumptions.txt ZLIST=platform BITSIZE=64
 ```
 
 在 x86-64 上，`make test` 包含 `test-fusion`，也可以单独运行后者。它在源码树中编译
-`progs64/fusion/` 下的回归客户端，并用 `util/fusion/audit.v` 检查精确写入规则、整数视图和
+`progs64/fusion/` 下的回归客户端，并检查 `util/fusion/api.list` 中精确写入规则、整数视图和
 memval 公共引理的公理依赖，无需预先安装 VST。
 
 Floyd 可靠性定理与 Fusion 公共 API 共用 `util/floyd_assumptions.allowlist`。检查器用
