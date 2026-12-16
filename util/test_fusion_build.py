@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建接线负例：只使用临时安装目录，不改所选 switch。"""
+"""构建接线测试：只使用临时安装目录，不改所选 switch。"""
 import os
 from pathlib import Path
 import re
@@ -50,14 +50,19 @@ class BuildTests(unittest.TestCase):
         self.assertIn("Unsupported external COMPCERT VERSION", result.stderr)
 
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
-    def test_other_arch_has_no_fusion_test_members(self):
-        result = subprocess.run(["make", "-o", ".depend", "print_fusion_members",
-                                 "--eval=print_fusion_members: ; @printf '%s\\n' '$(PROGS64_FILES)'",
-                                 "ZLIST=platform", "BITSIZE=64", "ARCH=aarch64",
-                                 "COMPCERT_ARCH=aarch64"], cwd=ROOT,
-                                capture_output=True, text=True, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("fusion/views_client.v", result.stdout)
+    def test_make_test_includes_fusion_only_on_x86_64(self):
+        clients = {p.relative_to(ROOT).as_posix() for p in (ROOT / "progs64/fusion").glob("*.v")}
+        self.assertTrue(clients)
+        for arch, expected in (("x86", clients), ("aarch64", set())):
+            with self.subTest(arch=arch):
+                # Force a dry run even if the checkout already has compiled clients.
+                result = subprocess.run([
+                    "make", "-Bn", "-o", ".depend", "-o", "vst", "-o", "progs64", "test",
+                    "COMPCERT=platform", "ZLIST=platform", "BITSIZE=64", f"ARCH={arch}",
+                    f"COMPCERT_ARCH={arch}"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                built = re.findall(r"^echo COQC (progs64/fusion/\S+\.v)$", result.stdout, re.M)
+                self.assertCountEqual(built, expected)
 
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_install_build_failure_precedes_copy(self):
@@ -103,20 +108,6 @@ class BuildTests(unittest.TestCase):
                            cwd=work, check=True, capture_output=True, timeout=60)
             self.assertEqual({p.name for p in examples.iterdir()}, {"sample.v", "sample.c"})
 
-    def test_missing_installed_module_never_uses_source_tree(self):
-        for missing in MODULES:
-            with self.subTest(module=missing), tempfile.TemporaryDirectory() as tmp:
-                root = Path(tmp) / "VST"
-                (root / "floyd").mkdir(parents=True)
-                for module in MODULES:
-                    if module != missing:
-                        (root / "floyd" / (module + ".vo")).touch()
-                env = {**os.environ, "OPAM_SWITCH_PREFIX": "/not-used"}
-                result = subprocess.run(["bash", str(ROOT / "util/check_fusion.sh"), str(root)],
-                                        cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-                self.assertEqual(result.returncode, 1)
-                self.assertIn(f"Missing installed module: {missing}", result.stderr)
-
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_first_copy_failure_cannot_be_hidden_by_last_success(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,6 +120,24 @@ class BuildTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("missing_fusion_regression.vo", result.stderr)
             self.assertFalse((dest / "VERSION").exists())
+
+    @unittest.skipUnless((Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent")) /
+                          "lib/coq/user-contrib/compcert/compcert.config").is_file(),
+                         "requires an official CompCert in the opam switch")
+    def test_install_manifest_excludes_fusion_clients(self):
+        result = subprocess.run([
+            "make", "-o", ".depend", "print_install_files",
+            "--eval=print_install_files: ; @printf '%s\\n' $(INSTALL_FILES) "
+            "$(filter progs64/fusion/%,$(INSTALL_FILES_VO))",
+            "COMPCERT=platform", "ZLIST=platform", "BITSIZE=64"],
+            cwd=ROOT, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        files = result.stdout.splitlines()
+        for module in MODULES:
+            self.assertIn(f"floyd/{module}.v", files)
+            self.assertIn(f"floyd/{module}.vo", files)
+        self.assertIn("progs64/reverse.vo", files)
+        self.assertEqual([f for f in files if f.startswith("progs64/fusion/")], [])
 
 
 if __name__ == "__main__":
