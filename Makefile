@@ -3,6 +3,8 @@
 # See the file BUILD_ORGANIZATION.md
 # for explanations of why this is the way it is.
 
+# Cleaning a checkout must not require the previous toolchain or component.
+ifneq ($(MAKECMDGOALS),clean)
 -include CONFIGURE
 
 # ##### Configure Coq #####
@@ -36,7 +38,8 @@ endif
 # on the make command line
 #
 # # Choosing compcert #
-# COMPCERT=platform     (default, choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86)
+# COMPCERT=semantics    (default, consume ClightForge export at SEMANTICS_DIR)
+# COMPCERT=platform     (legacy: choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86)
 # COMPCERT=bundled      (build and use bundled 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86)
 # COMPCERT=bundled_new  (build and use bundled compcert_new 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86)
 # COMPCERT=src_dir      (build and use in source folder COMPCERT_SRC_DIR the variant specified by ARCH and BITSIZE)
@@ -65,7 +68,7 @@ endif
 # CLIGHTGEN=$(my_local_bin_path)/clightgen
 
 # # User settable variables #
-COMPCERT ?= platform
+COMPCERT ?= semantics
 ZLIST ?= bundled
 ARCH ?= 
 BITSIZE ?=
@@ -80,6 +83,29 @@ COMPCERT_EXPLICIT_PATH = true
 # Set to true if building from sources
 COMPCERT_BUILD_FROM_SRC = false
 
+ifeq ($(COMPCERT),semantics)
+  ifeq ($(strip $(value SEMANTICS_DIR)),)
+    $(error Set SEMANTICS_DIR to a ClightForge semantics-export directory; see BUILD_ORGANIZATION.md)
+  endif
+  # Treat both paths as data, including '+' in opam switch names.
+  override SEMANTICS_DIR := $(abspath $(value SEMANTICS_DIR))
+  override SEMANTICS_MANIFEST := $(abspath $(or $(value SEMANTICS_MANIFEST),$(SEMANTICS_DIR)/semantics.json))
+  ifneq ($(shell printf %s '$(subst ','"'"',$(SEMANTICS_DIR)$(SEMANTICS_MANIFEST))' | LC_ALL=C tr -d 'A-Za-z0-9_./+-' | wc -c),0)
+    $(error Unsupported SEMANTICS_DIR or SEMANTICS_MANIFEST path)
+  endif
+  override COMPCERT_CONFIG := $(dir $(SEMANTICS_MANIFEST))semantics.config
+  $(foreach f,$(SEMANTICS_MANIFEST) $(COMPCERT_CONFIG) $(SEMANTICS_DIR)/compcert/cfrontend/Clight.vo $(SEMANTICS_DIR)/Flocq/Core/Core.vo,\
+    $(if $(shell test -f '$(f)' && test -s '$(f)' && echo yes),,$(error Missing or empty component file: $(f))))
+  # Only literal assignments may reach include. ClightForge verifies the payload.
+  ifeq ($(shell LC_ALL=C awk '!/^(CLIGHTFORGE_PROFILE|COMPCERT_[A-Z0-9_]+)=[A-Za-z0-9_.+-]+$$/ {exit 1}' '$(COMPCERT_CONFIG)' && echo ok),)
+    $(error Invalid Make assignment in $(COMPCERT_CONFIG))
+  endif
+  override COMPCERT_SRC_DIR := __NONE__
+  override COMPCERT_INST_DIR := $(SEMANTICS_DIR)/compcert
+  override FLOCQ = -R $(SEMANTICS_DIR)/Flocq Flocq
+else
+override SEMANTICS_DIR :=
+override SEMANTICS_MANIFEST :=
 ifeq ($(COMPCERT),platform)
   # Platform supplied CompCert
   ifeq ($(BITSIZE),)
@@ -144,7 +170,8 @@ ifneq ($(filter $(COMPCERT),platform inst_dir),)
 COMPCERT_VERSION=$(subst version=,,$(CV2))
 endif
 
-ifdef CLIGHTGEN
+# util/calc_install_files uses the literal CLIGHTGEN as a dry-run marker.
+ifneq ($(filter-out CLIGHTGEN,$(CLIGHTGEN)),)
   VERSION1= $(lastword $(shell $(CLIGHTGEN) --version))
   ifneq ($(VERSION1),$(COMPCERT_VERSION))
     $(warning clightgen version $(VERSION1) does not match VST/$(COMPCERT_INFO_PATH_REF)/VERSION $(COMPCERT_VERSION))
@@ -155,9 +182,10 @@ endif
 
 ifeq ($(COMPCERT_BUILD_FROM_SRC),false)
   ifeq ($(wildcard $(COMPCERT_INST_DIR)/*/Clight.vo), )
-    $(error FIRST BUILD COMPCERT, by:  cd $(COMPCERT_INST_DIR); $(MAKE) clightgen)
+    $(error Missing Clight.vo in $(COMPCERT_INST_DIR); supply a fully compiled semantics base)
   endif
 endif
+endif # not semantics
 
 # ##### Configure Architecture #####
 
@@ -176,11 +204,16 @@ else
   # We are using a pre-built CompCert, so verify that BITSIZE and ARCH match
   # or extract them from the compcert settings if they are undefined
 
-  ifeq ($(wildcard $(COMPCERT_INST_DIR)/compcert.config),)
-    $(error Cannot find compcert.config in $(COMPCERT_INST_DIR))
+  ifneq ($(COMPCERT),semantics)
+    override COMPCERT_CONFIG := $(COMPCERT_INST_DIR)/compcert.config
   endif
-  
-  include $(COMPCERT_INST_DIR)/compcert.config
+  include $(COMPCERT_CONFIG)
+
+  ifeq ($(COMPCERT),semantics)
+    ifneq ($(CLIGHTFORGE_PROFILE):$(COMPCERT_VERSION):$(COMPCERT_ARCH):$(COMPCERT_BITSIZE),x86_64-linux:3.17:x86:64)
+      $(error Unsupported ClightForge profile or CompCert version in $(COMPCERT_CONFIG))
+    endif
+  endif
 
   ifneq ($(BITSIZE),)
     ifneq ($(BITSIZE),$(COMPCERT_BITSIZE))
@@ -192,7 +225,7 @@ else
 
   ifneq ($(ARCH),)
     ifneq ($(ARCH),$(COMPCERT_ARCH))
-      $(error The compcert found in $(COMPCERT_INST_DIR) has bitsize $(COMPCERT_ARCH) but you requested $(ARCH))
+      $(error The compcert found in $(COMPCERT_INST_DIR) has architecture $(COMPCERT_ARCH) but you requested $(ARCH))
     endif
   else
     ARCH = $(COMPCERT_ARCH)
@@ -287,7 +320,10 @@ DIRS = $(VSTDIRS) $(OTHERDIRS)
 
 COMPCERTDIRS=lib common $(ARCHDIRS) cfrontend export $(BACKEND)
 
-ifeq ($(COMPCERT_EXPLICIT_PATH),true)
+ifeq ($(COMPCERT),semantics)
+  COMPCERT_R_FLAGS= -R $(SEMANTICS_DIR)/compcert compcert $(FLOCQ)
+  EXTFLAGS= $(COMPCERT_R_FLAGS)
+else ifeq ($(COMPCERT_EXPLICIT_PATH),true)
   COMPCERT_R_FLAGS= $(foreach d, $(COMPCERTDIRS), -R $(COMPCERT_INST_DIR)/$(d) compcert.$(d)) $(FLOCQ)
   EXTFLAGS= $(foreach d, $(COMPCERTDIRS), -Q $(COMPCERT_INST_DIR)/$(d) compcert.$(d)) $(FLOCQ)
 else
@@ -697,6 +733,7 @@ FILES = \
 
 EXTRA_INSTALL_FILES = \
   LICENSE \
+  BUILD_ORGANIZATION.md \
   HISTORY \
   CHANGES \
   README.md \
@@ -719,9 +756,6 @@ CVOFILES = $(patsubst %.c,$(PROGSDIR)/%.vo,$(C_FILES))
 FUSION_TEST_FILES=seed_program.v seed_union_rw.v bridges.v union_exact_seed_interface.v \
   union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v
 PROGS64_FILES=$(V64_ORDINARY) incr.v
-ifeq ($(ARCH)_$(BITSIZE),x86_64)
-PROGS64_FILES+=$(FUSION_TEST_FILES:%=fusion/%)
-endif
 
 ifeq ($(BITSIZE),64)
 PROGS_FILES=$(PROGS64_FILES)
@@ -729,11 +763,21 @@ else
 PROGS_FILES=$(PROGS32_FILES)
 endif
 
-INSTALL_FILES_SRC=$(shell COMPCERT=$(COMPCERT) COMPCERT_INST_DIR=$(COMPCERT_INST_DIR) ZLIST=$(ZLIST) BITSIZE=$(BITSIZE) ARCH=$(ARCH) IGNORECOQVERSION=$(IGNORECOQVERSION) IGNORECOMPCERTVERSION=$(IGNORECOMPCERTVERSION) MAKE=$(MAKE) util/calc_install_files '$(PROGSDIR) simpleconc')
+# GNU Make 4.3 does not pass Makefile exports into parse-time $(shell ...).
+INSTALL_VARS = SEMANTICS_DIR SEMANTICS_MANIFEST COMPCERT COMPCERT_INST_DIR COMPCERT_SRC_DIR \
+  ZLIST BITSIZE ARCH COQBIN COQEXTRAFLAGS IGNORECOQVERSION IGNORECOMPCERTVERSION MAKE
+INSTALL_ENV = $(foreach v,$(INSTALL_VARS),$(v)='$(subst ','"'"',$($(v)))')
+INSTALL_FILES_SRC=$(shell $(INSTALL_ENV) util/calc_install_files '$(PROGSDIR) simpleconc')
+ifneq ($(filter install,$(MAKECMDGOALS)),)
+  INSTALL_FILES_SRC := $(INSTALL_FILES_SRC)
+  ifneq ($(.SHELLSTATUS),0)
+    $(error Failed to enumerate installation files)
+  endif
+endif
 INSTALL_FILES_VO=$(patsubst %.v,%.vo,$(INSTALL_FILES_SRC))
 INSTALL_FILES=$(sort $(INSTALL_FILES_SRC) $(INSTALL_FILES_VO))
 
-IRIS_INSTALL_FILES_BASE=$(shell COMPCERT=$(COMPCERT) COMPCERT_INST_DIR=$(COMPCERT_INST_DIR) ZLIST=$(ZLIST) BITSIZE=$(BITSIZE) ARCH=$(ARCH) IGNORECOQVERSION=$(IGNORECOQVERSION) IGNORECOMPCERTVERSION=$(IGNORECOMPCERTVERSION) MAKE=$(MAKE) util/calc_install_files atomics)
+IRIS_INSTALL_FILES_BASE=$(shell $(INSTALL_ENV) util/calc_install_files atomics)
 IRIS_INSTALL_FILES_SRC=$(filter-out $(INSTALL_FILES_SRC),$(IRIS_INSTALL_FILES_BASE))
 IRIS_INSTALL_FILES_VO=$(patsubst %.v,%.vo,$(IRIS_INSTALL_FILES_SRC))
 IRIS_INSTALL_FILES=$(sort $(IRIS_INSTALL_FILES_SRC) $(IRIS_INSTALL_FILES_VO))
@@ -749,10 +793,16 @@ IRIS_INSTALL_FILES=$(sort $(IRIS_INSTALL_FILES_SRC) $(IRIS_INSTALL_FILES_VO))
 # If the folder name contains compcert, $(COMPCERT_R_FLAGS) is added, otherwise not.
 %.vo: COQF=$(if $(findstring $(COMPCERT_SRC_DIR), $(dir $<)), $(COMPCERT_R_FLAGS) $(COQEXTRAFLAGS), $(COQFLAGS) $(PROFILE_FLAGS))
 
-# If CompCert changes, all .vo files need to be recompiled
-%.vo: $(COMPCERT_CONFIG)
+ifeq ($(COMPCERT_SRC_DIR),__NONE__)
+# Resolve absolute VST goals through coqdep's relative targets. Other absolute
+# objects are prebuilt inputs, even if .depend still names an older component.
+VST_ABS_GOALS := $(filter $(addsuffix /%.vo,$(addprefix $(CURDIR)/,$(DIRS))),$(MAKECMDGOALS))
+$(VST_ABS_GOALS): $(CURDIR)/%.vo: %.vo ;
+/%.vo:
+	@test -f "$@" || { echo "Missing prebuilt object: $@" >&2; exit 1; }
+endif
 
-%.vo: %.v
+%.vo: %.v $(COMPCERT_CONFIG) $(SEMANTICS_MANIFEST)
 	@echo COQC $*.v
 ifneq (,$(TIMING))
 	@$(if $(TIMED),$(STDTIME)) $(COQC) $(COQF) -time $*.v > $<.timing
@@ -780,16 +830,16 @@ endif
 default_target: vst $(PROGSDIR)
 vst: _CoqProject msl veric floyd simpleconc
 
-.PHONY: test-fusion test-fusion-installed
+# progs64 also determines which examples are installed. Keep Fusion clients test-only.
+.PHONY: test-fusion
 ifeq ($(ARCH)_$(BITSIZE),x86_64)
-test-fusion: _CoqProject $(FUSION_TEST_FILES:%.v=progs64/fusion/%.vo)
+test: test-fusion
+test-fusion: _CoqProject floyd/FusionStore.vo $(FUSION_TEST_FILES:%.v=progs64/fusion/%.vo)
+	bash util/check_floyd_assumptions.sh fusion $(COQTOP) $(COQFLAGS)
 else
 test-fusion:
 	$(error test-fusion requires x86_64)
 endif
-FUSION_VST_ROOT ?= $(COQLIB)/user-contrib/VST
-test-fusion-installed:
-	bash util/check_fusion.sh "$(FUSION_VST_ROOT)"
 
 ifeq ($(BITSIZE),64)
 test: vst progs64
@@ -844,7 +894,9 @@ mailbox: _CoqProject mailbox/verif_mailbox_all.vo
 atomics: _CoqProject atomics/verif_hashtable_atomic.vo $(PROGSDIR)/verif_incr_atomic.vo atomics/verif_lock.vo atomics/verif_lock_atomic.vo
 io: _CoqProject $(PROGSDIR)/os_combine.vo $(PROGSDIR)/verif_printf.vo $(PROGSDIR)/verif_io.vo $(PROGSDIR)/verif_io_mem.vo $(PROGSDIR)/io_specs.vo floyd/printf.vo
 
+ifneq ($(COMPCERT),semantics)
 $(CVOFILES): compcert
+endif
 
 cvfiles: $(CVFILES)
 
@@ -856,6 +908,8 @@ VST.config:
 	echo "VST_BITSIZE=$(BITSIZE)"; \
 	echo "VST_COMPCERT=$(COMPCERT)"; \
 	echo "VST_COMPCERT_INST_DIR=$(COMPCERT_INST_DIR)"; \
+	echo "VST_SEMANTICS_DIR=$(SEMANTICS_DIR)"; \
+	echo "VST_SEMANTICS_MANIFEST=$(SEMANTICS_MANIFEST)"; \
 	echo "VST_COMPCERT_EXPLICIT_PATH=$(COMPCERT_EXPLICIT_PATH)"; \
 	echo "VST_INSTALLDIR=$(INSTALLDIR)"; \
 	) > VST.config
@@ -933,9 +987,12 @@ endif
 veric/version.v:  VERSION $(MSL_FILES:%=msl/%) $(SEPCOMP_FILES:%=sepcomp/%) $(VERIC_FILES:%=veric/%) $(FLOYD_FILES:%=floyd/%)
 	util/make_version ${BITSIZE} ${COMPCERT_VERSION}
 
-_CoqProject _CoqProject-export: Makefile util/coqflags $(COMPCERT_CONFIG)
+# A fresh dependency scan can precede generation of veric/version.v.
+floyd/proofauto.vo: veric/version.vo
+
+_CoqProject _CoqProject-export &: Makefile util/coqflags $(COMPCERT_CONFIG) $(SEMANTICS_MANIFEST)
 	echo $(COQFLAGS) > _CoqProject
-	util/coqflags > _CoqProject-export
+	VST_EXTERNAL_FLAGS='$(EXTFLAGS)' util/coqflags $(if $(filter bundled,$(ZLIST)),zlist) concurrency > _CoqProject-export
 
 floyd/floyd.coq: floyd/proofauto.vo
 	coqtop $(COQFLAGS) -load-vernac-object floyd/proofauto -outputstate floyd/floyd -batch
@@ -969,17 +1026,6 @@ ifneq ($(wildcard fcf/src/FCF),)
 	$(COQDEP) -Q fcf/src/FCF FCF fcf/src/FCF/*.v >>.depend
 endif
 	wc .depend
-
-clean:
-	rm -f $(addprefix veric/version., v vo vos vok glob) .lia.cache .nia.cache floyd/floyd.coq .depend _CoqProject _CoqProject-export $(wildcard */.*.aux)  $(wildcard */*.glob) $(wildcard */*.vo */*.vos */*.vok) compcert/*/*.{vo,vos,vok} compcert/*/*/*.{vo,vos,vok}  compcert_new/*/*.{vo,vos,vok} compcert_new/*/*/*.{vo,vos,vok}
-	rm -f progs/VSUpile/{*,*/*}.{vo,vos,vok,glob}
-	rm -f progs64/VSUpile/{*,*/*}.{vo,vos,vok,glob}
-	rm -f progs64/fusion/*.vo progs64/fusion/*.vos progs64/fusion/*.vok progs64/fusion/*.glob progs64/fusion/.*.aux
-	rm -f progs/memmgr/*.{vo,vos,vok,glob}
-	rm -f coq-ext-lib/theories/*.{vo,vos,vok,glob} InteractionTrees/theories/{*,*/*}.{vo,vos,vok,glob}
-	rm -f paco/src/*.{vo,vos,vok,glob}
-	rm -f fcf/src/FCF/*.{vo,vos,vok,glob}
-	rm -fr doc/html
 
 clean-concur:
 	rm -f $(CONCUR_FILES:%.v=concurrency/%.vo) $(CONCUR_FILES:%.v=concurrency/%.glob) $(CONCUR_COMPILER_FILES:%.v=concurrency/compiler/%.vo) $(CONCUR_COMPILER_FILES:%.v=concurrency/compiler/%.glob) $(CONCUR_COMMON_FILES:%.v=concurrency/common/%.vo) $(CONCUR_COMMON_FILES:%.v=concurrency/common/%.glob) $(CONCUR_JUICY_FILES:%.v=concurrency/juicy/%.vo) $(CONCUR_JUICY_FILES:%.v=concurrency/juicy/%.glob)
@@ -1019,7 +1065,12 @@ memmgr:  floyd/proofauto.vo floyd/library.vo floyd/VSU.vo
 
 nothing: # need this target for the degenerate case of "make -tk */*.vo" in coq-action.yml
 
-assumptions.txt: veric/tcb.vo
+# The existing CI target checks both steps of the soundness argument.
+.PHONY: check-floyd-assumptions
+check-floyd-assumptions: floyd/SeparationLogicAsLogicSoundness.vo
+	bash util/check_floyd_assumptions.sh floyd $(COQTOP) $(COQFLAGS)
+
+assumptions.txt: veric/tcb.vo check-floyd-assumptions
 	$(COQC) $(COQFLAGS) veric/tcb.v > assumptions.txt
 	bash util/check_assumptions.sh
 
@@ -1032,3 +1083,16 @@ assumptions.txt: veric/tcb.vo
 # such problem, not sure exactly.  -- Andrew)
 include .depend
 -include .depend-concur
+endif # not a standalone clean
+
+.PHONY: clean
+clean:
+	rm -f $(addprefix veric/version., v vo vos vok glob) .lia.cache .nia.cache floyd/floyd.coq .depend _CoqProject _CoqProject-export VST.config $(wildcard */.*.aux) $(wildcard */*.glob) $(wildcard */*.vo */*.vos */*.vok) compcert/*/*.{vo,vos,vok} compcert/*/*/*.{vo,vos,vok}  compcert_new/*/*.{vo,vos,vok} compcert_new/*/*/*.{vo,vos,vok}
+	rm -f progs/VSUpile/{*,*/*}.{vo,vos,vok,glob}
+	rm -f progs64/VSUpile/{*,*/*}.{vo,vos,vok,glob}
+	rm -f progs64/fusion/*.vo progs64/fusion/*.vos progs64/fusion/*.vok progs64/fusion/*.glob progs64/fusion/.*.aux
+	rm -f progs/memmgr/*.{vo,vos,vok,glob}
+	rm -f coq-ext-lib/theories/*.{vo,vos,vok,glob} InteractionTrees/theories/{*,*/*}.{vo,vos,vok,glob}
+	rm -f paco/src/*.{vo,vos,vok,glob}
+	rm -f fcf/src/FCF/*.{vo,vos,vok,glob}
+	rm -fr doc/html

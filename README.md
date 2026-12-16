@@ -1,5 +1,10 @@
 ![Verified Software Toolchain](chain.jpg)
 
+This fork builds the same VST library and Fusion API against ClightForge
+(`COMPCERT=semantics`, default) or official CompCert (`COMPCERT=platform`).
+For opam, pin `coq-vst` to `dev` or `release/compcert`, respectively.
+See [build instructions](BUILD_ORGANIZATION.md#this-fork-clightforge-semantics-default).
+
 ## Fusion: exact stores and overlapping integer views
 
 This branch extends **VST 2.16** to verify code that writes a wide integer and
@@ -20,18 +25,16 @@ The extensions currently provide:
   64-bit integer on little-endian targets, wide read-back, and split/reassembly.
   `FusionStore` exports these APIs; application proofs supply their layout,
   alignment and ownership conditions.
-- **Normal VST build and installation**: implementation modules live in
-  [`floyd/`](floyd/), with regression examples in
-  [`progs64/fusion/`](progs64/fusion/). Standard Make/opam builds and installed-client
-  checks cover ordinary/exact stores, caller/main, VSU, overlapping views and the
-  representation counterexample, together with assumption audits and `coqchk`.
+- **Normal VST build and installation**: `make install` ships the library modules
+  in [`floyd/`](floyd/). On x86-64, `make test` checks the public API's assumptions
+  and compiles the [Fusion regressions](progs64/fusion/) in the source tree.
+  These regression clients are not installed.
 
 **Start with [the Fusion API and build guide](doc/fusion.md)**: module structure
 (§2), theorem signatures and prerequisites (§3–4), proof composition and the
 representation distinction (§5), installation/update (§6), and tests (§7).
-The maintained branch is **`fusion/vst-2.16`**, with one complete public interface.
 The currently validated environment is x86-64 little-endian, Rocq 9.0.0 and
-CompCert 3.17.
+CompCert 3.17 semantics.
 
 ## Upstream VST
 
@@ -52,8 +55,8 @@ The [LICENSE](LICENSE) file has information about copyright, licensing, and perm
 
 ## How to install:
 
-For this Fusion branch, follow [the standard opam instructions in the Fusion guide](doc/fusion.md).
-For general VST build options, see [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+For ClightForge, follow [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+For official CompCert, see the [Fusion guide](doc/fusion.md).
 
 ## Documentation:
 
