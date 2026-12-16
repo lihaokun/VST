@@ -1,12 +1,8 @@
 Require VST.floyd.FusionStore.
-Set Printing Width 1000000.
 
-(* Exact stores and the existing soundness checks. *)
+(* Public exact-store rules. The proof of soundness is checked by floyd/tcb.v. *)
 Print Assumptions VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_store_exact.
 Print Assumptions VST.floyd.FusionStore.semax_store_exact_nth_ram.
-Print Assumptions VST.floyd.FusionExactSem.semax_store_exact.
-Print Assumptions VST.floyd.SeparationLogicAsLogicSoundness.VericExactStore.semax_store_exact_backward.
-Print Assumptions VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.CSHL_Sound.semax_prog_sound.
 
 (* Public views and memval lemmas from doc/fusion.md, including those not
    used by the regression examples. *)

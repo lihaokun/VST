@@ -13,31 +13,70 @@ MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
            "FusionStore", "SeparationLogicAsLogicSoundness")
 
 
+@unittest.skipUnless(shutil.which("coqtop"), "requires Rocq")
 class FloydAssumptionTests(unittest.TestCase):
-    def test_floyd_assumption_controls(self):
-        prefix = Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent"))
-        if not (prefix / "lib/coq/user-contrib/VST/floyd/SeparationLogicAsLogicSoundness.vo").is_file():
-            self.skipTest("requires an installed Floyd library")
-        cases = [
-            ("Print Assumptions VST.msl.Axioms.prop_ext.", None),
-            ("Module Other. Module Axioms. Axiom prop_ext : True. End Axioms. End Other.\n"
-             "Import Other.\nPrint Assumptions Other.Axioms.prop_ext.", "Unexpected Floyd assumption:"),
-            ("Unset Guard Checking.\n"
-             "Fixpoint probe (n : nat) := match n with O => O | S k => S (probe k) end.\n"
-             "Set Guard Checking.\nPrint Assumptions probe.", "is assumed to be guarded"),
-        ]
+    """Exercise the real printer and name resolution without an installed VST."""
+
+    def audit(self, source, error=None, coqtop="coqtop"):
         with tempfile.TemporaryDirectory() as tmp:
             probe = Path(tmp) / "audit.v"
-            for query, error in cases:
-                with self.subTest(query=query):
-                    probe.write_text("Require VST.floyd.SeparationLogicAsLogicSoundness.\n"
-                                     "Set Printing Width 1000000.\n" + query + "\n")
-                    result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", probe,
-                                             prefix / "bin/coqtop"], cwd=tmp, capture_output=True,
-                                            text=True, timeout=60)
-                    self.assertEqual(result.returncode, int(error is not None), result.stderr)
-                    if error:
-                        self.assertIn(error, result.stderr)
+            probe.write_text(source, encoding="utf-8")
+            result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", probe, coqtop],
+                                    cwd=tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, int(error is not None), result.stderr)
+        if error:
+            self.assertIn(error, result.stderr)
+        return result.stdout
+
+    def test_closed_and_subset(self):
+        self.audit("Lemma pure_ok : True. Proof. exact I. Qed.\nPrint Assumptions pure_ok.")
+        report = self.audit("""
+            Require Stdlib.Reals.ClassicalDedekindReals.
+            Set Printing Width 15. Set Printing Depth 1. Set Printing All.
+            Print Assumptions I.
+            (* A comment (* with a nested comment *) is not a query:
+            Print Assumptions missing. *)
+            Print Assumptions ClassicalDedekindReals.sig_forall_dec.
+        """)
+        self.assertIn("Stdlib.Reals.ClassicalDedekindReals.sig_forall_dec", report)
+
+    def test_shadowed_qualified_name(self):
+        setup = """
+            Require Stdlib.Logic.Classical_Prop.
+            Module Other. Module Classical_Prop. Axiom classic : True. End Classical_Prop. End Other.
+            Import Other.
+        """
+        self.audit(setup + "Print Assumptions Other.Classical_Prop.classic.",
+                   "Unexpected Floyd assumption: Top.Other.Classical_Prop.classic")
+        self.audit(setup + "Print Assumptions Stdlib.Logic.Classical_Prop.classic.")
+
+    def test_unsafe_flags(self):
+        self.audit("""
+            Require Stdlib.Logic.Classical_Prop.
+            Unset Guard Checking.
+            Fixpoint probe (n : nat) := match n with O => O | S k => S (probe k) end.
+            Set Guard Checking.
+            Definition both := (probe, Classical_Prop.classic).
+            Print Assumptions both.
+        """, "is assumed to be guarded")
+        self.audit("Unset Positivity Checking. Inductive T : Type := C : T.\n"
+                   "Set Positivity Checking. Print Assumptions T.", "is assumed to be positive")
+        self.audit("Unset Universe Checking. Definition T := nat.\n"
+                   "Set Universe Checking. Print Assumptions T.", "unsafe hierarchy")
+
+    def test_multiline_types_cannot_supply_names(self):
+        setup = 'Require Import Stdlib.Strings.String. Open Scope string_scope.\n'
+        self.audit(setup + 'Axiom a\' : "a\n   b" = "c".\nPrint Assumptions a\'.',
+                   "Unexpected Floyd assumption: Top.a'")
+        self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nPrint Assumptions fake.',
+                   "Unexpected Floyd assumptions output")
+
+    def test_incomplete_probe(self):
+        self.audit("(* Print Assumptions I. *)", "Expected a probe ending")
+        self.audit("Quit.\nPrint Assumptions I.", "Quit is not allowed")
+        self.audit("Print Assumptions I.\nQuit.", "Quit is not allowed")
+        self.audit("Print Assumptions I.", "Missing result", coqtop="true")
+        self.audit("Print Assumptions I.\nPrint Assumptions missing.", "missing")
 
 
 class BuildTests(unittest.TestCase):
@@ -63,6 +102,7 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 built = re.findall(r"^echo COQC (progs64/fusion/\S+\.v)$", result.stdout, re.M)
                 self.assertCountEqual(built, expected)
+                self.assertEqual("util/fusion/audit.v" in result.stdout, bool(expected))
 
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_install_build_failure_precedes_copy(self):
