@@ -1,4 +1,4 @@
-(* Installed-client regression: no test-local view implementation is imported. *)
+(* Exercise the public views without importing any test-local implementation. *)
 Require Import VST.floyd.proofauto VST.floyd.FusionStore.
 Require Import compcert.common.Memdata.
 Local Open Scope logic.
@@ -50,6 +50,3 @@ Qed.
 
 Fail Check union_exact_view.exact_Mint64_has_low32_mapsto_le.
 Fail Check exact_semax.
-Print Assumptions borrow_three_views_with_frame.
-Print Assumptions borrow_low_view_with_frame.
-Print Assumptions wide_decode_does_not_fix_low_decode.

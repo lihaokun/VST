@@ -719,9 +719,6 @@ CVOFILES = $(patsubst %.c,$(PROGSDIR)/%.vo,$(C_FILES))
 FUSION_TEST_FILES=seed_program.v seed_union_rw.v bridges.v union_exact_seed_interface.v \
   union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v
 PROGS64_FILES=$(V64_ORDINARY) incr.v
-ifeq ($(ARCH)_$(BITSIZE),x86_64)
-PROGS64_FILES+=$(FUSION_TEST_FILES:%=fusion/%)
-endif
 
 ifeq ($(BITSIZE),64)
 PROGS_FILES=$(PROGS64_FILES)
@@ -731,8 +728,7 @@ endif
 
 INSTALL_FILES_SRC=$(shell COMPCERT=$(COMPCERT) COMPCERT_INST_DIR=$(COMPCERT_INST_DIR) ZLIST=$(ZLIST) BITSIZE=$(BITSIZE) ARCH=$(ARCH) IGNORECOQVERSION=$(IGNORECOQVERSION) IGNORECOMPCERTVERSION=$(IGNORECOMPCERTVERSION) MAKE=$(MAKE) util/calc_install_files '$(PROGSDIR) simpleconc')
 INSTALL_FILES_VO=$(patsubst %.v,%.vo,$(INSTALL_FILES_SRC))
-# Build Fusion regression clients, but leave their namespace to test-fusion-installed.
-INSTALL_FILES=$(filter-out progs64/fusion/%,$(sort $(INSTALL_FILES_SRC) $(INSTALL_FILES_VO)))
+INSTALL_FILES=$(sort $(INSTALL_FILES_SRC) $(INSTALL_FILES_VO))
 
 IRIS_INSTALL_FILES_BASE=$(shell COMPCERT=$(COMPCERT) COMPCERT_INST_DIR=$(COMPCERT_INST_DIR) ZLIST=$(ZLIST) BITSIZE=$(BITSIZE) ARCH=$(ARCH) IGNORECOQVERSION=$(IGNORECOQVERSION) IGNORECOMPCERTVERSION=$(IGNORECOMPCERTVERSION) MAKE=$(MAKE) util/calc_install_files atomics)
 IRIS_INSTALL_FILES_SRC=$(filter-out $(INSTALL_FILES_SRC),$(IRIS_INSTALL_FILES_BASE))
@@ -781,16 +777,16 @@ endif
 default_target: vst $(PROGSDIR)
 vst: _CoqProject msl veric floyd simpleconc
 
-.PHONY: test-fusion test-fusion-installed
+# progs64 also determines which examples are installed. Keep Fusion clients test-only.
+.PHONY: test-fusion
 ifeq ($(ARCH)_$(BITSIZE),x86_64)
-test-fusion: _CoqProject $(FUSION_TEST_FILES:%.v=progs64/fusion/%.vo)
+test: test-fusion
+test-fusion: _CoqProject floyd/FusionStore.vo $(FUSION_TEST_FILES:%.v=progs64/fusion/%.vo)
+	bash util/fusion/check_api.sh $(COQTOP) $(COQFLAGS)
 else
 test-fusion:
 	$(error test-fusion requires x86_64)
 endif
-FUSION_VST_ROOT ?= $(COQLIB)/user-contrib/VST
-test-fusion-installed:
-	bash util/check_fusion.sh "$(FUSION_VST_ROOT)"
 
 ifeq ($(BITSIZE),64)
 test: vst progs64

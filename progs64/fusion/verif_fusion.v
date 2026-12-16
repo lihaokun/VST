@@ -132,10 +132,3 @@ Proof.
   - solve_SF_internal body_caller.
   - solve_SF_internal body_main.
 Qed.
-
-Print Assumptions semax_store_exact_nth_ram.
-Print Assumptions body_w64_r32.
-Print Assumptions body_caller.
-Print Assumptions body_main.
-Print Assumptions ordinary_forward_store_regression.
-Print Assumptions seedVSU.
