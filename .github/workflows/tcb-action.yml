@@ -7,11 +7,19 @@ on:
       - master
     paths:
       - veric/tcb.v
+      - floyd/tcb.v
+      - util/floyd_assumptions.allowlist
+      - util/check_floyd_assumptions.sh
+      - util/check_floyd_assumptions.py
   pull_request:
     branches:
       - '**'
     paths:
       - veric/tcb.v
+      - floyd/tcb.v
+      - util/floyd_assumptions.allowlist
+      - util/check_floyd_assumptions.sh
+      - util/check_floyd_assumptions.py
 
 jobs:
   run:

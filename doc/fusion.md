@@ -29,10 +29,10 @@ VSU 组合使用。公共接口包括精确 store、memval 前缀借用与拼接
 正常用户在 `proofauto` 环境下额外导入 `FusionStore` 即可。不必去 test 目录找 `.v`，
 也不必展开 `yesat`、`jam` 或逐地址的 rmap 所有权来做一次普通低字读取。
 
-`make assumptions.txt` 依次检查两层可靠性。`floyd/tcb.v` 检查实例化后的
-`MainTheorem.CSHL_Sound.semax_prog_sound`（Floyd → Veric），可单独运行 `make check-floyd-assumptions`。
-赋值分支已包含 exact store 的语义证明。`veric/tcb.v` 检查 `VST_sound`（Veric → Clight 安全性）。
-Floyd 层允许原版 VST 2.16 该定理的假设子集。公开派生规则和视图另在树内回归中检查。
+`make assumptions.txt` 检查两层可靠性。`floyd/tcb.v` 明确陈述从 Floyd 到 Veric 的
+`semax_prog` 桥接命题，用 `MainTheorem.CSHL_Sound.semax_prog_sound` 证明它，
+其中的赋值分支覆盖精确写入的语义证明。`veric/tcb.v` 检查从 Veric 到 Clight 安全性的
+`VST_sound`。单独检查前一层可运行 `make check-floyd-assumptions`。
 
 ## 3. 面向用户的数值视图
 
@@ -128,14 +128,19 @@ opam upgrade --switch=vst-fusion --skip-updates coq-vst
 
 ## 7. 构建与回归
 
-从 VST 根目录在匹配的 opam 环境中运行：
+从 VST 根目录在匹配的 opam 环境中运行（公理检查需要 Python 3）：
 
 ```sh
 opam exec --switch=vst-fusion -- make -j2 test ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make assumptions.txt ZLIST=platform BITSIZE=64
 ```
 
 在 x86-64 上，`make test` 包含 `test-fusion`，也可以单独运行后者。它在源码树中编译
 `progs64/fusion/` 下的回归客户端，并用 `util/fusion/audit.v` 检查精确写入规则、整数视图和
 memval 公共引理的公理依赖，无需预先安装 VST。
+
+Floyd 可靠性定理与 Fusion 公共 API 共用 `util/floyd_assumptions.allowlist`。检查器用
+`Locate Term` 将实际用到的公理解析为内核全名，允许原版 VST 2.16 的 Floyd 可靠性定理
+所用 9 项公理的任意子集（包括空集）。
 
 `make install` 安装 Floyd 库和普通样例。Fusion 回归客户端只参与测试，不参与安装构建或复制。

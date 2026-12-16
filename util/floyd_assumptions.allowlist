@@ -1,3 +1,4 @@
+# Kernel names used by Floyd soundness in VST 2.16. Subsets are allowed.
 Stdlib.Logic.Classical_Prop.classic
 Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq
 Stdlib.Logic.FunctionalExtensionality.functional_extensionality_dep
