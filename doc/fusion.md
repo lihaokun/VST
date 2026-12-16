@@ -29,6 +29,11 @@ VSU 组合使用。公共接口包括精确 store、memval 前缀借用与拼接
 正常用户在 `proofauto` 环境下额外导入 `FusionStore` 即可。不必去 test 目录找 `.v`，
 也不必展开 `yesat`、`jam` 或逐地址的 rmap 所有权来做一次普通低字读取。
 
+`make assumptions.txt` 检查两层可靠性。`floyd/tcb.v` 明确陈述从 Floyd 到 Veric 的
+`semax_prog` 桥接命题，用 `MainTheorem.CSHL_Sound.semax_prog_sound` 证明它，
+其中的赋值分支覆盖精确写入的语义证明。`veric/tcb.v` 检查从 Veric 到 Clight 安全性的
+`VST_sound`。单独检查前一层可运行 `make check-floyd-assumptions`。
+
 ## 3. 面向用户的数值视图
 
 以下名字是当前明确提供的 API：
@@ -100,11 +105,8 @@ ordinary ownership
 
 ## 6. 标准 opam 安装
 
-本节是官方 CompCert 环境的标准 opam 安装，配方在 `release/compcert`（版本 `2.16-ccv-fusion.1`，依赖 `coq-compcert`/`coq-flocq`/`coq-vst-zlist`，
-与 `dev` 只差 `coq-vst.opam` 和 `VERSION`；`fusion/vst-2.16` 是冻结的历史起点，版本 `2.16-fmv1`）。
-`dev`（版本 `2.16-ccv-forge-fusion.1`）的 `coq-vst.opam` 只描述 `COMPCERT=semantics` 模式（ClightForge 发行版语义，见 [BUILD_ORGANIZATION.md](../BUILD_ORGANIZATION.md)）；
-要在 `dev` 上用官方 CompCert，只能源码构建并显式传 `COMPCERT=platform`。
-两条线产出相同的库、证明 API 和 Fusion 接口，是并列选项而非先后版本，选择靠 pin。使用独立环境和标准 opam，不需要专属安装器或发布清单：
+官方 CompCert 配方在 `release/compcert`，ClightForge 配方在 `dev`，两者提供相同的 Fusion API。
+ClightForge 的安装和构建见 [BUILD_ORGANIZATION.md](../BUILD_ORGANIZATION.md)。官方 CompCert 使用独立 switch：
 
 ```sh
 opam switch create vst-fusion ocaml-base-compiler.4.14.2 --no-switch --repositories=coq-released,default
@@ -130,11 +132,16 @@ opam upgrade --switch=vst-fusion --skip-updates coq-vst
 从 VST 根目录在匹配的 opam 环境中运行（官方 CompCert 环境显式传 `COMPCERT=platform`；ClightForge 环境按 BUILD_ORGANIZATION.md 设置 `SEMANTICS_DIR`）：
 
 ```sh
-opam exec --switch=vst-fusion -- make -j2 vst test-fusion COMPCERT=platform ZLIST=platform BITSIZE=64
-opam exec --switch=vst-fusion -- make test-fusion-installed COMPCERT=platform ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make -j2 test COMPCERT=platform ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make assumptions.txt COMPCERT=platform ZLIST=platform BITSIZE=64
 ```
 
-普通 `make test BITSIZE=64` 也编译 `progs64/fusion/` 的回归；原 `make vst/install` 是库构建安装的唯一入口。
-`test-fusion-installed` 在独立目录重新编译客户端、审计 assumptions 并运行 coqchk，不修改安装环境。
-开发者可显式指定 `FUSION_VST_ROOT=<staging/VST>` 核候选安装，不能据源码中的模块推断已安装能力。
-候选用正常 `make install INSTALLDIR=<staging/VST>`，其 zlist 是所选环境的独立依赖。
+在 x86-64 上，`make test` 包含 `test-fusion`，也可以单独运行后者。它在源码树中编译
+`progs64/fusion/` 下的回归客户端，并检查 `util/fusion/api.list` 中精确写入规则、整数视图和
+memval 公共引理的公理依赖，无需预先安装 VST。
+
+Floyd 可靠性定理与 Fusion 公共 API 共用 `util/floyd_assumptions.allowlist`。检查器用
+`Locate Term` 将实际用到的公理解析为内核全名，允许原版 VST 2.16 的 Floyd 可靠性定理
+所用 9 项公理的任意子集（包括空集）。
+
+`make install` 安装 Floyd 库和普通样例。Fusion 回归客户端只参与测试，不参与安装构建或复制。

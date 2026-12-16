@@ -2,101 +2,49 @@
 
 ## This fork: ClightForge semantics (default)
 
-The `build/clightforge-semantics` adaptation starts at Fusion dev `5639fbc4`.
-It adds a `COMPCERT=semantics` mode to the existing Makefile and makes it the
-default: read the component's `semantics.json`, map its `compcert` and `Flocq`
-roots, and retain the existing VST targets and installation dependency closure.
-No mathematical definitions or proofs are changed.
+Use GNU Make 4.3+ and a separate Rocq 9.0.0 switch for each line:
 
-### Two ways to supply the Clight semantics
+| `coq-vst` pin | Version | Make settings |
+|---|---|---|
+| `dev` | `2.16-ccv-forge-fusion.1` | `COMPCERT=semantics ZLIST=bundled` (default) |
+| [release/compcert](doc/fusion.md) | `2.16-ccv-fusion.1` | `COMPCERT=platform ZLIST=platform BITSIZE=64` |
 
-| Line | Make mode | Branch / version | `coq-vst.opam` depends on | Semantics come from |
-|---|---|---|---|---|
-| ClightForge release (default) | `COMPCERT=semantics` (default) | `dev`, `2.16-ccv-forge-fusion.1` | `clightforge` | the switch-installed `clightforge` package, or a `make semantics-export` directory via `SEMANTICS_DIR` |
-| official CompCert | `COMPCERT=platform`, `bundled`, `bundled_new`, `src_dir` | `release/compcert`, `2.16-ccv-fusion.1` | `coq-compcert`, `coq-flocq`, `coq-vst-zlist` | the official packages |
-
-Both lines build the same library, proof API and Fusion interface. One opam
-file can only carry one dependency set, so they live on two branches under the
-same package name `coq-vst`, distinguished by version; `VERSION` equals the
-opam version, so a built VST reports its line through `veric/version.v`. The
-branches share the same source and differ only in `coq-vst.opam` and
-`VERSION`; `release/compcert` is maintained by merging `dev`. The versions are
-alternatives, not a sequence: select by pin. `fusion/vst-2.16` is the frozen
-historical origin (`2.16-fmv1`). Both packages install to `user-contrib/VST`
-and `clightforge` conflicts with `coq-compcert`/`coq-flocq`, so opam itself
-prevents mixing the lines in one switch.
-
-Every opam recipe and legacy entry point (`coq-vst-32.opam`, `coq-vst-iris.opam`,
-`util/test_fusion_build.py`, the commands in `doc/fusion.md` §6–7) passes
-`COMPCERT=` explicitly; the Makefile default (`semantics`) only matters for
-manual builds on `dev`. The official-CompCert modes below are unchanged
-explicit options on both branches, not prerequisites for the default.
-
-### ClightForge release: what VST consumes
-
-VST consumes only the semantics component of a ClightForge release: 80 modules
-(50 CompCert 3.17 Clight files and 30 Flocq files, `.v` plus full `.vo`) under
-`compcert/` and `Flocq/`, described by `semantics.json`. The generator, its
-proofs and the delivery audit are not inputs to VST. The component is supplied
-in one of two ways; neither needs the official CompCert package, `clightgen`
-or `ccomp`.
-
-**opam package.** From a clean ClightForge `main` checkout, `make
-opam-source-archive` produces the pinned source package; `opam pin add
---kind=path` and `opam install` build it inside the target switch (see
-ClightForge `build/opam/README.md`). It installs the component to
-`lib/coq/user-contrib/{compcert,Flocq}` and the manifest to
-`share/clightforge/semantics.json`; `coq-vst.opam` sets `SEMANTICS_DIR` and
-`SEMANTICS_MANIFEST` to those paths, so the caller passes nothing.
-
-**Manual export.** From a clean ClightForge `main` checkout, export to a
-**new**, persistent directory (the producer refuses to overwrite an existing
-export) and verify it against an independently saved trusted manifest:
+The `dev` recipe depends on `clightforge.0.1.0+pkg4` and supplies both paths
+below. For a manual build using the package in the active switch, set:
 
 ```sh
-opam exec --switch=<switch> -- make PROFILE=x86_64-linux -j2 semantics-export \
-  EXPORT_DIR=/absolute/component
-# In the ClightForge checkout:
-python3 -B build/components/identity.py verify-semantics \
-  --root /absolute/component --expect /absolute/trusted-semantics.json
+prefix=$(opam var prefix)
+export SEMANTICS_DIR="$prefix/lib/coq/user-contrib"
+export SEMANTICS_MANIFEST="$prefix/share/clightforge/semantics.json"
 ```
 
-The component README documents provenance and rebuilding. VST's small config
-reader (`util/semantics-config.py`) checks the supported x86_64-linux / 3.17
-layout and file availability; it does not replace the producer's content
-verification. Parameter values in the manifest are implementation
-configuration, not new Rocq equations.
+Alternatively, run `make PROFILE=x86_64-linux semantics-export EXPORT_DIR=/absolute/component`
+in ClightForge in the same switch. Use a new directory, verify the export with
+ClightForge, then set `SEMANTICS_DIR` to it and unset `SEMANTICS_MANIFEST`.
 
-### Build and install VST
+VST loads the prebuilt `compcert/` and `Flocq/` libraries from `SEMANTICS_DIR`.
+An empty or unset manifest selects `SEMANTICS_DIR/semantics.json`. Make includes
+the adjacent `semantics.config` for the CompCert 3.17 x86_64-linux settings.
+Use trusted components and literal paths without spaces (`+` is supported).
+Set paths in the environment, in `CONFIGURE`, or on the Make command line.
 
-Using a clean build tree (do not reuse `.vo` from another base):
+From VST, clean before switching components or paths. Keep the component
+available after installation; `VST.config` records its absolute paths.
 
 ```sh
-export SEMANTICS_DIR=/absolute/component   # not needed for the opam package
-opam exec --switch=<switch> -- make -j2 vst progs64
-opam exec --switch=<switch> -- make install INSTALLDIR=/absolute/install/VST
-opam exec --switch=<switch> -- make assumptions.txt
+make clean
+make -j2 test assumptions.txt
+make install INSTALLDIR=/absolute/install/VST
 ```
 
-`ZLIST=bundled` is the default for manual and opam builds alike. Python 3
-reads the producer's JSON. Flocq always comes from this component, even if
-another Flocq is installed. `util/coqflags` and `_CoqProject-export` expose the
-selected mappings; `VST.config` records `VST_SEMANTICS_DIR` and
-`VST_SEMANTICS_MANIFEST` for installed consumers. They must explicitly use:
+To verify a newly generated program against that installation, copy the two
+files in `util/clightforge/` to a fresh directory and run there:
 
-```text
--Q /absolute/install/VST VST
--R /absolute/component/compcert compcert
--R /absolute/component/Flocq Flocq
+```sh
+clightforge cell.c -o cell.v
+coqc -R "$SEMANTICS_DIR/compcert" compcert -R "$SEMANTICS_DIR/Flocq" Flocq cell.v
+coqc -R "$SEMANTICS_DIR/compcert" compcert -R "$SEMANTICS_DIR/Flocq" Flocq -Q /absolute/install/VST VST verif_cell.v
 ```
-
-The component and installation paths must remain available. Changing component
-requires a clean VST rebuild and regeneration of project flags. Checked-in
-example translations are used for the default build/install; C regeneration
-is a separate explicit operation. Soundness, VSU, Fusion and `simpleconc`
-(including `concurrency/ghosts`) remain in the build/install closure.
-The concrete release, commands and acceptance results are recorded in
-[doc/clightforge-build.md](doc/clightforge-build.md).
 
 ## Historical upstream installation options
 
@@ -231,7 +179,7 @@ All options described in this section can be given in 3 ways:
 Please be sure that you don't mix these methods in unintended ways.
 
 VST make supports the below options to control which CompCert is used:
-- `COMPCERT=platform`: (default) choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
+- `COMPCERT=platform`: choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=bundled`: build and use bundled 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=bundled_new`: build and use bundled compcert_new 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=src_dir`: build and use in source folder COMPCERT_SRC_DIR the variant specified by ARCH and BITSIZE

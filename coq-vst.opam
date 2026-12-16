@@ -12,8 +12,7 @@ depends: [
   "ocaml" {= "4.14.2"}
   "coq-core" {= "9.0.0"}
   "rocq-stdlib" {= "9.0.0"}
-  "conf-python-3"
-  "clightforge" {= "0.1.0+pkg3"}
+  "clightforge" {= "0.1.0+pkg4"}
 ]
 conflicts: ["coq-vst-zlist" "coq-compcert" "coq-flocq"]
 build-env: [
@@ -32,8 +31,8 @@ run-test: [
 description: """
 This fork builds against the semantics component of a ClightForge release as
 installed by the clightforge package of the same switch (lib/coq/user-contrib/
-{compcert,Flocq} and share/clightforge/semantics.json); the caller passes no
+{compcert,Flocq} and share/clightforge/semantics.{json,config}); the caller passes no
 SEMANTICS_DIR. The package builds its own zlist. The official-CompCert build
 modes remain available from source (COMPCERT=platform); their opam recipe is
-coq-vst.opam on fusion/vst-2.16.
+coq-vst.opam on release/compcert.
 """

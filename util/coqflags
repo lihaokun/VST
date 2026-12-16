@@ -2,53 +2,36 @@
 # THIS SCRIPT COMPUTES THE LOADPATH and other useful Coq flags
 # for users of VST.
 #
-# USAGE:
+# USAGE (after make _CoqProject-export):
 #   (cd VST; util/coqflags) > .loadpath-VST
 #
 # TO INCLUDE EXTRA COMPONENTS OF VST beyond compcert,msl,sepcomp,veric,floyd,
 # use extra arguments, e.g.,
 #   (cd VST; util/coqflags concurrency) > .loadpath-VST
 
-
-DIRS="msl sepcomp veric floyd $*"
-
-for D in $DIRS
-do
-    if ! [ -d $D ]
-    then
-	>&2 echo "Directory $D not found in current directory"
-	exit 1
-    fi
-done    
-
-
-if [ -v WINDIR ]
-then  # hacks necessary for cygwin
-VST=`/bin/pwd | awk '/^[/]cygdrive[/]/{sub(/^[/]cygdrive[/]/,""); sub("/",":/"); print $0}'`
-# FLAGS="-async-proofs off"
-FLAGS=
-else
-VST=`/bin/pwd`
-FLAGS=
+set -e
+VST=$(/bin/pwd)
+if [[ -v WINDIR && $VST =~ ^/cygdrive/([a-zA-Z])/(.*) ]]; then
+    VST="${BASH_REMATCH[1]}:/${BASH_REMATCH[2]}"
 fi
 
-for D in $DIRS
-do
-    FLAGS=$FLAGS" -Q $VST/$D VST.$D"
-done    
-    
-
-# Make supplies the selected external mappings. Standalone use reads the
-# generated project, so it cannot silently select bundled CompCert.
-if [ "${VST_EXTERNAL_FLAGS+x}" != x ]; then
-    if [ ! -f _CoqProject-export ]; then
-        echo 'Run make _CoqProject-export with the selected configuration first' >&2
-        exit 1
-    fi
-    cat _CoqProject-export
-    for D in "$@"; do
-        echo "-Q $VST/$D VST.$D"
+# Make supplies the external mappings (possibly empty for platform).
+# Standalone calls reuse its selection and only add missing directories.
+if [[ -v VST_EXTERNAL_FLAGS ]]; then
+    set -- msl sepcomp veric floyd "$@"
+    read -ra external <<< "$VST_EXTERNAL_FLAGS"
+    for i in "${!external[@]}"; do
+        case ${external[i]} in
+            -Q|-R|-I) [[ ${external[i+1]} = /* ]] || external[i+1]="$VST/${external[i+1]}" ;;
+        esac
     done
+    flags=${external[*]}
 else
-    echo "$FLAGS $VST_EXTERNAL_FLAGS"
+    [[ -s _CoqProject-export ]] || { echo 'Run make _CoqProject-export first' >&2; exit 1; }
+    flags=$(< _CoqProject-export)
 fi
+for d; do
+    [[ -d $d ]] || { echo "Directory $d not found" >&2; exit 1; }
+    [[ " $flags " == *" -Q $VST/$d VST.$d "* ]] || flags+=" -Q $VST/$d VST.$d"
+done
+echo "$flags"
