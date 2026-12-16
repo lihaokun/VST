@@ -17,5 +17,3 @@ Theorem Floyd_sound :
 Proof.
   exact (@VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.CSHL_Sound.semax_prog_sound).
 Qed.
-
-Print Assumptions Floyd_sound.

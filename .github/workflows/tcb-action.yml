@@ -10,7 +10,6 @@ on:
       - floyd/tcb.v
       - util/floyd_assumptions.allowlist
       - util/check_floyd_assumptions.sh
-      - util/check_floyd_assumptions.py
   pull_request:
     branches:
       - '**'
@@ -19,7 +18,6 @@ on:
       - floyd/tcb.v
       - util/floyd_assumptions.allowlist
       - util/check_floyd_assumptions.sh
-      - util/check_floyd_assumptions.py
 
 jobs:
   run:

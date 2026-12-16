@@ -19,9 +19,10 @@ class FloydAssumptionTests(unittest.TestCase):
 
     def audit(self, source, error=None, coqtop="coqtop"):
         with tempfile.TemporaryDirectory() as tmp:
-            probe = Path(tmp) / "audit.v"
+            probe = Path(tmp) / "floyd/tcb.v"
+            probe.parent.mkdir()
             probe.write_text(source, encoding="utf-8")
-            result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", probe, coqtop],
+            result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", "floyd", coqtop],
                                     cwd=tmp, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, int(error is not None), result.stderr)
         if error:
@@ -29,14 +30,11 @@ class FloydAssumptionTests(unittest.TestCase):
         return result.stdout
 
     def test_closed_and_subset(self):
-        self.audit("Lemma pure_ok : True. Proof. exact I. Qed.\nPrint Assumptions pure_ok.")
+        self.audit("Lemma Floyd_sound : True. Proof. exact I. Qed.")
         report = self.audit("""
             Require Stdlib.Reals.ClassicalDedekindReals.
             Set Printing Width 15. Set Printing Depth 1. Set Printing All.
-            Print Assumptions I.
-            (* A comment (* with a nested comment *) is not a query:
-            Print Assumptions missing. *)
-            Print Assumptions ClassicalDedekindReals.sig_forall_dec.
+            Definition Floyd_sound := ClassicalDedekindReals.sig_forall_dec.
         """)
         self.assertIn("Stdlib.Reals.ClassicalDedekindReals.sig_forall_dec", report)
 
@@ -46,9 +44,16 @@ class FloydAssumptionTests(unittest.TestCase):
             Module Other. Module Classical_Prop. Axiom classic : True. End Classical_Prop. End Other.
             Import Other.
         """
-        self.audit(setup + "Print Assumptions Other.Classical_Prop.classic.",
+        self.audit(setup + "Definition Floyd_sound := Other.Classical_Prop.classic.",
                    "Unexpected Floyd assumption: Top.Other.Classical_Prop.classic")
-        self.audit(setup + "Print Assumptions Stdlib.Logic.Classical_Prop.classic.")
+        self.audit(setup + "Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.")
+
+    def test_annotated_inductive_is_not_another_constant(self):
+        self.audit("""
+            Require Stdlib.Logic.Classical_Prop.
+            Module Other. Module Classical_Prop. Inductive classic : Set := C. End Classical_Prop. End Other.
+            Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.
+        """)
 
     def test_unsafe_flags(self):
         self.audit("""
@@ -56,27 +61,24 @@ class FloydAssumptionTests(unittest.TestCase):
             Unset Guard Checking.
             Fixpoint probe (n : nat) := match n with O => O | S k => S (probe k) end.
             Set Guard Checking.
-            Definition both := (probe, Classical_Prop.classic).
-            Print Assumptions both.
+            Definition Floyd_sound := (probe, Classical_Prop.classic).
         """, "is assumed to be guarded")
         self.audit("Unset Positivity Checking. Inductive T : Type := C : T.\n"
-                   "Set Positivity Checking. Print Assumptions T.", "is assumed to be positive")
-        self.audit("Unset Universe Checking. Definition T := nat.\n"
-                   "Set Universe Checking. Print Assumptions T.", "unsafe hierarchy")
+                   "Set Positivity Checking. Definition Floyd_sound := T.", "is assumed to be positive")
+        self.audit("Unset Universe Checking. Definition Floyd_sound := nat.\n"
+                   "Set Universe Checking.", "unsafe hierarchy")
 
     def test_multiline_types_cannot_supply_names(self):
         setup = 'Require Import Stdlib.Strings.String. Open Scope string_scope.\n'
-        self.audit(setup + 'Axiom a\' : "a\n   b" = "c".\nPrint Assumptions a\'.',
+        self.audit(setup + 'Axiom a\' : "a\n   b" = "c".\nDefinition Floyd_sound := a\'.',
                    "Unexpected Floyd assumption: Top.a'")
-        self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nPrint Assumptions fake.',
-                   "Unexpected Floyd assumptions output")
+        self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nDefinition Floyd_sound := fake.',
+                   "Unexpected assumptions for Floyd_sound")
 
     def test_incomplete_probe(self):
-        self.audit("(* Print Assumptions I. *)", "Expected a probe ending")
-        self.audit("Quit.\nPrint Assumptions I.", "Quit is not allowed")
-        self.audit("Print Assumptions I.\nQuit.", "Quit is not allowed")
-        self.audit("Print Assumptions I.", "Missing result", coqtop="true")
-        self.audit("Print Assumptions I.\nPrint Assumptions missing.", "missing")
+        self.audit("(* Definition Floyd_sound := I. *)", "Floyd_sound")
+        self.audit("Definition Floyd_sound := I.\nQuit.", "")
+        self.audit("Definition Floyd_sound := I.", "Missing result", coqtop="true")
 
 
 class BuildTests(unittest.TestCase):
@@ -102,7 +104,7 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 built = re.findall(r"^echo COQC (progs64/fusion/\S+\.v)$", result.stdout, re.M)
                 self.assertCountEqual(built, expected)
-                self.assertEqual("util/fusion/audit.v" in result.stdout, bool(expected))
+                self.assertEqual("util/check_floyd_assumptions.sh fusion" in result.stdout, bool(expected))
 
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_install_build_failure_precedes_copy(self):
