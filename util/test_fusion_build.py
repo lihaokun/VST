@@ -13,6 +13,82 @@ MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
            "FusionStore", "SeparationLogicAsLogicSoundness")
 
 
+@unittest.skipUnless(shutil.which("coqtop"), "requires Rocq")
+class FloydAssumptionTests(unittest.TestCase):
+    """Exercise the real printer and name resolution without an installed VST."""
+
+    def audit(self, source, error=None, coqtop="coqtop"):
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "floyd/tcb.v"
+            probe.parent.mkdir()
+            probe.write_text(source, encoding="utf-8")
+            result = subprocess.run(["bash", ROOT / "util/check_floyd_assumptions.sh", "floyd", coqtop],
+                                    cwd=tmp, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, int(error is not None), result.stderr)
+        if error:
+            self.assertIn(error, result.stderr)
+        return result.stdout
+
+    def test_closed_and_subset(self):
+        self.audit("Lemma Floyd_sound : True. Proof. exact I. Qed.")
+        report = self.audit("""
+            Require Stdlib.Reals.ClassicalDedekindReals.
+            Set Printing Width 15. Set Printing Depth 1. Set Printing All.
+            Definition Floyd_sound := ClassicalDedekindReals.sig_forall_dec.
+        """)
+        self.assertIn("Stdlib.Reals.ClassicalDedekindReals.sig_forall_dec", report)
+
+    def test_shadowed_qualified_name(self):
+        setup = """
+            Require Stdlib.Logic.Classical_Prop.
+            Module Other. Module Classical_Prop. Axiom classic : True. End Classical_Prop. End Other.
+            Import Other.
+        """
+        self.audit(setup + "Definition Floyd_sound := Other.Classical_Prop.classic.",
+                   "Unexpected Floyd assumption: Top.Other.Classical_Prop.classic")
+        self.audit(setup + "Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.")
+
+    def test_annotated_inductive_and_notation(self):
+        self.audit("""
+            Require Stdlib.Logic.Classical_Prop.
+            Module Other. Module Classical_Prop. Inductive classic : Set := C. End Classical_Prop. End Other.
+            Module Aliases. Module Classical_Prop. Notation classic := True. End Classical_Prop. End Aliases.
+            Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.
+        """)
+
+    def test_unsafe_flags(self):
+        self.audit("""
+            Require Stdlib.Logic.Classical_Prop.
+            Unset Guard Checking.
+            Fixpoint probe (n : nat) := match n with O => O | S k => S (probe k) end.
+            Set Guard Checking.
+            Definition Floyd_sound := (probe, Classical_Prop.classic).
+        """, "is assumed to be guarded")
+        self.audit("Unset Positivity Checking. Inductive T : Type := C : T.\n"
+                   "Set Positivity Checking. Definition Floyd_sound := T.", "is assumed to be positive")
+        self.audit("Unset Universe Checking. Definition Floyd_sound := nat.\n"
+                   "Set Universe Checking.", "unsafe hierarchy")
+
+    def test_multiline_types_cannot_supply_names(self):
+        setup = 'Require Import Stdlib.Strings.String. Open Scope string_scope.\n'
+        self.audit(setup + 'Axiom a\' : "a\n   b" = "c".\nDefinition Floyd_sound := a\'.',
+                   "Unexpected Floyd assumption: Top.a'")
+        self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nDefinition Floyd_sound := fake.',
+                   "Unexpected assumptions for Floyd_sound")
+
+    def test_string_cannot_hide_axiom(self):
+        self.audit(r"""
+            Require Import Stdlib.Strings.String. Open Scope string_scope.
+            Axiom r2 : False /\ ("Closed under the global context" = "x").
+            Definition Floyd_sound := r2.
+        """, "Unexpected Floyd assumption: Top.r2")
+
+    def test_incomplete_probe(self):
+        self.audit("(* Definition Floyd_sound := I. *)", "Floyd_sound")
+        self.audit("Definition Floyd_sound := I.\nQuit.", "Syntax error: illegal begin of vernac")
+        self.audit("Definition Floyd_sound := I.", "Missing result", coqtop="true")
+
+
 class BuildTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_unsupported_external_version_is_rejected(self):
@@ -36,6 +112,7 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 built = re.findall(r"^echo COQC (progs64/fusion/\S+\.v)$", result.stdout, re.M)
                 self.assertCountEqual(built, expected)
+                self.assertEqual("util/check_floyd_assumptions.sh fusion" in result.stdout, bool(expected))
 
     @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_install_build_failure_precedes_copy(self):

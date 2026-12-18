@@ -5,13 +5,20 @@ on:
   push:
     branches:
       - master
+      - dev
     paths:
       - veric/tcb.v
+      - floyd/tcb.v
+      - util/floyd_assumptions.allowlist
+      - util/check_floyd_assumptions.sh
   pull_request:
     branches:
       - '**'
     paths:
       - veric/tcb.v
+      - floyd/tcb.v
+      - util/floyd_assumptions.allowlist
+      - util/check_floyd_assumptions.sh
 
 jobs:
   run:

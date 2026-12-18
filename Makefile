@@ -782,7 +782,7 @@ vst: _CoqProject msl veric floyd simpleconc
 ifeq ($(ARCH)_$(BITSIZE),x86_64)
 test: test-fusion
 test-fusion: _CoqProject floyd/FusionStore.vo $(FUSION_TEST_FILES:%.v=progs64/fusion/%.vo)
-	bash util/fusion/check_api.sh $(COQTOP) $(COQFLAGS)
+	bash util/check_floyd_assumptions.sh fusion $(COQTOP) $(COQFLAGS)
 else
 test-fusion:
 	$(error test-fusion requires x86_64)
@@ -1016,7 +1016,12 @@ memmgr:  floyd/proofauto.vo floyd/library.vo floyd/VSU.vo
 
 nothing: # need this target for the degenerate case of "make -tk */*.vo" in coq-action.yml
 
-assumptions.txt: veric/tcb.vo
+# The existing CI target checks both steps of the soundness argument.
+.PHONY: check-floyd-assumptions
+check-floyd-assumptions: floyd/SeparationLogicAsLogicSoundness.vo
+	bash util/check_floyd_assumptions.sh floyd $(COQTOP) $(COQFLAGS)
+
+assumptions.txt: veric/tcb.vo check-floyd-assumptions
 	$(COQC) $(COQFLAGS) veric/tcb.v > assumptions.txt
 	bash util/check_assumptions.sh
 
