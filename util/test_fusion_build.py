@@ -48,10 +48,11 @@ class FloydAssumptionTests(unittest.TestCase):
                    "Unexpected Floyd assumption: Top.Other.Classical_Prop.classic")
         self.audit(setup + "Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.")
 
-    def test_annotated_inductive_is_not_another_constant(self):
+    def test_annotated_inductive_and_notation(self):
         self.audit("""
             Require Stdlib.Logic.Classical_Prop.
             Module Other. Module Classical_Prop. Inductive classic : Set := C. End Classical_Prop. End Other.
+            Module Aliases. Module Classical_Prop. Notation classic := True. End Classical_Prop. End Aliases.
             Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.
         """)
 
@@ -75,9 +76,16 @@ class FloydAssumptionTests(unittest.TestCase):
         self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nDefinition Floyd_sound := fake.',
                    "Unexpected assumptions for Floyd_sound")
 
+    def test_string_cannot_hide_axiom(self):
+        self.audit(r"""
+            Require Import Stdlib.Strings.String. Open Scope string_scope.
+            Axiom r2 : False /\ ("Closed under the global context" = "x").
+            Definition Floyd_sound := r2.
+        """, "Unexpected Floyd assumption: Top.r2")
+
     def test_incomplete_probe(self):
         self.audit("(* Definition Floyd_sound := I. *)", "Floyd_sound")
-        self.audit("Definition Floyd_sound := I.\nQuit.", "")
+        self.audit("Definition Floyd_sound := I.\nQuit.", "Syntax error: illegal begin of vernac")
         self.audit("Definition Floyd_sound := I.", "Missing result", coqtop="true")
 
 
