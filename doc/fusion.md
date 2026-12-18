@@ -126,11 +126,11 @@ opam upgrade --switch=vst-fusion --skip-updates coq-vst
 从 VST 根目录在匹配的 opam 环境中运行：
 
 ```sh
-opam exec --switch=vst-fusion -- make -j2 vst test-fusion ZLIST=platform BITSIZE=64
-opam exec --switch=vst-fusion -- make test-fusion-installed ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make -j2 test ZLIST=platform BITSIZE=64
 ```
 
-普通 `make test BITSIZE=64` 也编译 `progs64/fusion/` 的回归；原 `make vst/install` 是库构建安装的唯一入口。
-`test-fusion-installed` 在独立目录重新编译客户端、审计 assumptions 并运行 coqchk，不修改安装环境。
-开发者可显式指定 `FUSION_VST_ROOT=<staging/VST>` 核候选安装，不能据源码中的模块推断已安装能力。
-候选用正常 `make install INSTALLDIR=<staging/VST>`，其 zlist 是所选环境的独立依赖。
+在 x86-64 上，`make test` 包含 `test-fusion`，也可以单独运行后者。它在源码树中编译
+`progs64/fusion/` 下的回归客户端，并用 `util/fusion/audit.v` 检查精确写入规则、整数视图和
+memval 公共引理的公理依赖，无需预先安装 VST。
+
+`make install` 安装 Floyd 库和普通样例。Fusion 回归客户端只参与测试，不参与安装构建或复制。

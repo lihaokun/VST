@@ -20,11 +20,10 @@ The extensions currently provide:
   64-bit integer on little-endian targets, wide read-back, and split/reassembly.
   `FusionStore` exports these APIs; application proofs supply their layout,
   alignment and ownership conditions.
-- **Normal VST build and installation**: implementation modules live in
-  [`floyd/`](floyd/), with regression examples in
-  [`progs64/fusion/`](progs64/fusion/). Standard Make/opam builds and installed-client
-  checks cover ordinary/exact stores, caller/main, VSU, overlapping views and the
-  representation counterexample, together with assumption audits and `coqchk`.
+- **Normal VST build and installation**: `make install` ships the library modules
+  in [`floyd/`](floyd/). On x86-64, `make test` checks the public API's assumptions
+  and compiles the [Fusion regressions](progs64/fusion/) in the source tree.
+  These regression clients are not installed.
 
 **Start with [the Fusion API and build guide](doc/fusion.md)**: module structure
 (§2), theorem signatures and prerequisites (§3–4), proof composition and the
