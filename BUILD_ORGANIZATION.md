@@ -1,5 +1,53 @@
 # HOW TO BUILD:
 
+## This fork: ClightForge semantics (default)
+
+Use GNU Make 4.3+ and a separate Rocq 9.0.0 switch for each line:
+
+| `coq-vst` pin | Version | Make settings |
+|---|---|---|
+| `dev` | `2.16-ccv-forge-fusion.1` | `COMPCERT=semantics ZLIST=bundled` (default) |
+| [release/compcert](doc/fusion.md) | `2.16-ccv-fusion.1` | `COMPCERT=platform ZLIST=platform BITSIZE=64` |
+
+The `dev` recipe depends on `clightforge.0.1.0+pkg4` and supplies both paths
+below. For a manual build using the package in the active switch, set:
+
+```sh
+prefix=$(opam var prefix)
+export SEMANTICS_DIR="$prefix/lib/coq/user-contrib"
+export SEMANTICS_MANIFEST="$prefix/share/clightforge/semantics.json"
+```
+
+Alternatively, run `make PROFILE=x86_64-linux semantics-export EXPORT_DIR=/absolute/component`
+in ClightForge in the same switch. Use a new directory, verify the export with
+ClightForge, then set `SEMANTICS_DIR` to it and unset `SEMANTICS_MANIFEST`.
+
+VST loads the prebuilt `compcert/` and `Flocq/` libraries from `SEMANTICS_DIR`.
+An empty or unset manifest selects `SEMANTICS_DIR/semantics.json`. Make includes
+the adjacent `semantics.config` for the CompCert 3.17 x86_64-linux settings.
+Use trusted components and literal paths without spaces (`+` is supported).
+Set paths in the environment, in `CONFIGURE`, or on the Make command line.
+
+From VST, clean before switching components or paths. Keep the component
+available after installation; `VST.config` records its absolute paths.
+
+```sh
+make clean
+make -j2 test assumptions.txt
+make install INSTALLDIR=/absolute/install/VST
+```
+
+To verify a newly generated program against that installation, copy the two
+files in `util/clightforge/` to a fresh directory and run there:
+
+```sh
+clightforge cell.c -o cell.v
+coqc -R "$SEMANTICS_DIR/compcert" compcert -R "$SEMANTICS_DIR/Flocq" Flocq cell.v
+coqc -R "$SEMANTICS_DIR/compcert" compcert -R "$SEMANTICS_DIR/Flocq" Flocq -Q /absolute/install/VST VST verif_cell.v
+```
+
+## Historical upstream installation options
+
 ## Check compatibility
 
 If you install VST via opam, opam will take care of dependency versions.
@@ -131,7 +179,7 @@ All options described in this section can be given in 3 ways:
 Please be sure that you don't mix these methods in unintended ways.
 
 VST make supports the below options to control which CompCert is used:
-- `COMPCERT=platform`: (default) choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
+- `COMPCERT=platform`: choose 32 or 64 bit platform supplied x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=bundled`: build and use bundled 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=bundled_new`: build and use bundled compcert_new 32 or 64 x86 variant, dependent on BITSIZE, ARCH can be left empty or must be x86
 - `COMPCERT=src_dir`: build and use in source folder COMPCERT_SRC_DIR the variant specified by ARCH and BITSIZE

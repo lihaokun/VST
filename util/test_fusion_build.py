@@ -11,6 +11,9 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
            "FusionStore", "SeparationLogicAsLogicSoundness")
+PLATFORM = Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent")) / "lib/coq/user-contrib/compcert"
+requires_platform = unittest.skipUnless((PLATFORM / "compcert.config").is_file(),
+                                        "requires an official CompCert in the opam switch")
 
 
 @unittest.skipUnless(shutil.which("coqtop"), "requires Rocq")
@@ -90,15 +93,15 @@ class FloydAssumptionTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
+    @requires_platform
     def test_unsupported_external_version_is_rejected(self):
-        result = subprocess.run(["make", "-o", ".depend", "nothing", "ZLIST=platform",
+        result = subprocess.run(["make", "-o", ".depend", "nothing", "COMPCERT=platform", "ZLIST=platform",
                                  "BITSIZE=64", "CV2=version=99.0"], cwd=ROOT,
                                 capture_output=True, text=True, timeout=60)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Unsupported external COMPCERT VERSION", result.stderr)
 
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
+    @requires_platform
     def test_make_test_includes_fusion_only_on_x86_64(self):
         clients = {p.relative_to(ROOT).as_posix() for p in (ROOT / "progs64/fusion").glob("*.v")}
         self.assertTrue(clients)
@@ -114,19 +117,19 @@ class BuildTests(unittest.TestCase):
                 self.assertCountEqual(built, expected)
                 self.assertEqual("util/check_floyd_assumptions.sh fusion" in result.stdout, bool(expected))
 
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
+    @requires_platform
     def test_install_build_failure_precedes_copy(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "VST"
             result = subprocess.run([
-                "make", "install", "-o", "vst", "ZLIST=platform", "BITSIZE=64",
+                "make", "install", "-o", "vst", "COMPCERT=platform", "ZLIST=platform", "BITSIZE=64",
                 f"INSTALLDIR={dest}", "INSTALL_FILES_VO=missing_required_fusion.vo"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("missing_required_fusion.vo", result.stderr)
             self.assertFalse(dest.exists())
 
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
+    @unittest.skipUnless(shutil.which("clightgen"), "requires official clightgen")
     def test_canonical_clight_regeneration(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -142,7 +145,6 @@ class BuildTests(unittest.TestCase):
                 self.assertEqual(normalize((work / (stem + ".v")).read_text()),
                                  normalize((ROOT / "progs64/fusion" / (stem + ".v")).read_text()))
 
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
     def test_clean_preserves_nested_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -151,29 +153,31 @@ class BuildTests(unittest.TestCase):
             for suffix in ("v", "c", "vo", "vos", "vok", "glob"):
                 (examples / ("sample." + suffix)).touch()
             (examples / ".sample.aux").touch()
-            cc = Path(os.environ["OPAM_SWITCH_PREFIX"]) / "lib/coq/user-contrib/compcert"
-            subprocess.run(["make", "-f", str(ROOT / "Makefile"), "-o", ".depend", "clean",
-                            "ZLIST=platform", "BITSIZE=64", "COMPCERT=inst_dir",
-                            f"COMPCERT_INST_DIR={cc}", f"COMPCERT_INFO_PATH_REF={cc}"],
-                           cwd=work, check=True, capture_output=True, timeout=60)
+            subprocess.run(["make", "-f", str(ROOT / "Makefile"), "clean", "SEMANTICS_DIR="],
+                            cwd=work, check=True, capture_output=True, timeout=60)
             self.assertEqual({p.name for p in examples.iterdir()}, {"sample.v", "sample.c"})
 
-    @unittest.skipUnless(os.environ.get("OPAM_SWITCH_PREFIX"), "run via opam exec")
+    @requires_platform
     def test_first_copy_failure_cannot_be_hidden_by_last_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "VST"
             result = subprocess.run([
                 "make", "--no-print-directory", "install", "-o", "vst", "MAKE=true",
-                "ZLIST=platform", "BITSIZE=64", f"INSTALLDIR={dest}",
+                "COMPCERT=platform", "ZLIST=platform", "BITSIZE=64", f"INSTALLDIR={dest}",
                 "INSTALL_FILES=missing_fusion_regression.vo VERSION", "INSTALL_FILES_VO=",
                 "EXTRA_INSTALL_FILES="], cwd=ROOT, capture_output=True, text=True, timeout=60)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("missing_fusion_regression.vo", result.stderr)
             self.assertFalse((dest / "VERSION").exists())
 
-    @unittest.skipUnless((Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent")) /
-                          "lib/coq/user-contrib/compcert/compcert.config").is_file(),
-                         "requires an official CompCert in the opam switch")
+    @requires_platform
+    def test_platform_ignores_component_environment(self):
+        result = subprocess.run(["make", "-n", "-o", ".depend", "VST.config", "COMPCERT=platform"],
+                                env={**os.environ, "SEMANTICS_DIR": "/stale", "SEMANTICS_MANIFEST": "/stale/json"},
+                                cwd=ROOT, capture_output=True, text=True, check=True, timeout=30)
+        self.assertNotIn("/stale", result.stdout)
+
+    @requires_platform
     def test_install_manifest_excludes_fusion_clients(self):
         result = subprocess.run([
             "make", "-o", ".depend", "print_install_files",
@@ -188,6 +192,33 @@ class BuildTests(unittest.TestCase):
             self.assertIn(f"floyd/{module}.vo", files)
         self.assertIn("progs64/reverse.vo", files)
         self.assertEqual([f for f in files if f.startswith("progs64/fusion/")], [])
+
+    def test_split_install_keeps_component_read_only(self):
+        with tempfile.TemporaryDirectory(prefix="vst+forge-") as tmp:
+            work = Path(tmp).resolve()
+            for name in ("Makefile", "VERSION", "util", "msl", "sepcomp", "veric", "zlist",
+                         "floyd", "progs", "progs64", "concurrency", "atomics"):
+                (work / name).symlink_to(ROOT / name)
+            (work / ".depend").touch()
+            (work / "semantics.json").write_text("{}")
+            (work / "semantics.config").write_text("CLIGHTFORGE_PROFILE=x86_64-linux\nCOMPCERT_VERSION=3.17\n"
+                                                  "COMPCERT_ARCH=x86\nCOMPCERT_BITSIZE=64\n")
+            objects = [work / "lib" / p for p in ("compcert/cfrontend/Clight.vo", "Flocq/Core/Core.vo")]
+            for obj in objects:
+                obj.parent.mkdir(parents=True)
+                obj.write_bytes(b"prebuilt")
+                obj.with_suffix(".v").touch()
+            result = subprocess.run([
+                "make", "-Bn", "-o", ".depend", "install", *objects, work / "floyd/tcb.vo",
+                "COMPCERT=semantics", "SEMANTICS_DIR=lib", "SEMANTICS_MANIFEST=semantics.json",
+                f"INSTALLDIR={work}/VST"], cwd=work, capture_output=True, text=True, timeout=60,
+                env={**os.environ, "SEMANTICS_DIR": "", "SEMANTICS_MANIFEST": ""})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f"VST_SEMANTICS_MANIFEST={work}/semantics.json", result.stdout)
+            self.assertIn("floyd/FusionStore.vo", result.stdout)
+            built = re.findall(r"^echo COQC (\S+\.v)$", result.stdout, re.M)
+            self.assertIn("floyd/tcb.v", built)
+            self.assertFalse(any(Path(f).is_absolute() for f in built))
 
 
 if __name__ == "__main__":

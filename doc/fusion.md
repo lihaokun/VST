@@ -105,11 +105,12 @@ ordinary ownership
 
 ## 6. 标准 opam 安装
 
-维护分支为 `fusion/vst-2.16`。使用独立环境和标准 opam，不需要专属安装器或发布清单：
+官方 CompCert 配方在 `release/compcert`，ClightForge 配方在 `dev`，两者提供相同的 Fusion API。
+ClightForge 的安装和构建见 [BUILD_ORGANIZATION.md](../BUILD_ORGANIZATION.md)。官方 CompCert 使用独立 switch：
 
 ```sh
 opam switch create vst-fusion ocaml-base-compiler.4.14.2 --no-switch --repositories=coq-released,default
-opam pin add --switch=vst-fusion --no-action coq-vst 'git+https://github.com/lihaokun/VST.git#fusion/vst-2.16'
+opam pin add --switch=vst-fusion --no-action coq-vst 'git+https://github.com/lihaokun/VST.git#release/compcert'
 opam install --switch=vst-fusion --skip-updates coq-vst
 ```
 
@@ -123,16 +124,16 @@ opam upgrade --switch=vst-fusion --skip-updates coq-vst
 
 包版本是普通依赖元数据，不是支持矩阵；历史构建的源码身份由实际 Git/opam 记录说明。
 
-带 Fusion 的版本号为 `2.16-fmv1`（`VERSION` 与 opam `version` 相同，原版为 `2.16`）。安装后可从
+版本号与 opam `version`、`VERSION` 文件相同（原版为 `2.16`）：ClightForge 线 `2.16-ccv-forge-fusion.1`，官方 CompCert 线 `2.16-ccv-fusion.1`。安装后可从
 `<VST 安装根>/VERSION` 区分 Fusion 与原版，从 `veric/version.v` 的 `release` / `git_rev` 读出版本与构建所用的源码提交。
 
 ## 7. 构建与回归
 
-从 VST 根目录在匹配的 opam 环境中运行：
+从 VST 根目录在匹配的 opam 环境中运行（官方 CompCert 环境显式传 `COMPCERT=platform`；ClightForge 环境按 BUILD_ORGANIZATION.md 设置 `SEMANTICS_DIR`）：
 
 ```sh
-opam exec --switch=vst-fusion -- make -j2 test ZLIST=platform BITSIZE=64
-opam exec --switch=vst-fusion -- make assumptions.txt ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make -j2 test COMPCERT=platform ZLIST=platform BITSIZE=64
+opam exec --switch=vst-fusion -- make assumptions.txt COMPCERT=platform ZLIST=platform BITSIZE=64
 ```
 
 在 x86-64 上，`make test` 包含 `test-fusion`，也可以单独运行后者。它在源码树中编译
