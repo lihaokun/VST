@@ -1,5 +1,5 @@
 Require Import VST.floyd.proofauto.
-Require Export VST.floyd.FusionViews64.
+Require Export VST.floyd.FusionViews64 VST.floyd.FusionCopy.
 Import LiftNotation.
 Local Open Scope logic.
 

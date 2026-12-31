@@ -10,3 +10,6 @@ VST.floyd.FusionViews64.encode_val_Mint64_Vlong_split_le
 VST.floyd.FusionMemvals.memvals_at_app
 VST.floyd.FusionMemvals.memvals_at_prefix
 VST.floyd.FusionMemvals.exact_mapsto_memvals
+VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_copy_step
+VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_switch_long
+VST.floyd.FusionCopy.copy_result_load

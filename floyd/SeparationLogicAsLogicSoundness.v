@@ -27,25 +27,37 @@ Require Import VST.veric.SeparationLogic.
 Require Import VST.floyd.SeparationLogicFacts.
 Require Import VST.floyd.SeparationLogicAsLogic.
 Require Import VST.veric.SeparationLogicSoundness.
-Require Import VST.floyd.FusionExact VST.floyd.FusionExactSem.
+Require Import VST.floyd.FusionExact VST.floyd.FusionExactSem VST.floyd.FusionCopy.
 Local Open Scope logic.
 Require Import VST.veric.ghost_PCM.
 
-Import Clight expr2.
+Import Clight expr2 LiftNotation.
 Import VST.msl.seplog.
 Local Open Scope logic.
 
 Require Import VST.veric.Clight_core.
 
-Module Type EXACT_STORE_BACKWARD.
+Module Type FUSION_BACKWARD.
   Declare Module CSHL_Def : CLIGHT_SEPARATION_HOARE_LOGIC_DEF.
   Parameter semax_store_exact_backward :
     forall {CS : compspecs} {Espec : OracleKind} Delta e1 e2 P,
     @CSHL_Def.semax CS Espec Delta (exact_store_pre Delta e1 e2 P)
       (Sassign e1 e2) (normal_ret_assert P).
-End EXACT_STORE_BACKWARD.
+  Parameter semax_copy_backward :
+    forall {CS : compspecs} {Espec : OracleKind} Delta e1 e2 P,
+    @CSHL_Def.semax CS Espec Delta (copy_pre CS Delta e1 e2 P)
+      (Sassign e1 e2) (normal_ret_assert P).
+  Parameter semax_switch_arg :
+    forall {CS : compspecs} {Espec : OracleKind} Delta (Q : environ -> mpred) a sl R,
+    is_int_type (typeof a) = true \/ is_long_type (typeof a) = true ->
+    (forall rho, Q rho |-- tc_expr Delta a rho) ->
+    (forall v n, Cop.sem_switch_arg v (typeof a) = Some n ->
+      @CSHL_Def.semax CS Espec Delta (local (`eq (eval_expr a) `(v)) && Q)
+        (seq_of_labeled_statement (select_switch n sl)) (switch_ret_assert R)) ->
+    @CSHL_Def.semax CS Espec Delta Q (Sswitch a sl) R.
+End FUSION_BACKWARD.
 
-Module VericExactStore <: EXACT_STORE_BACKWARD with Module CSHL_Def := VericDef.
+Module VericFusionBackward <: FUSION_BACKWARD with Module CSHL_Def := VericDef.
 Module CSHL_Def := VericDef.
 Module Conseq := GenConseq (VericDef) (VericMinimumSeparationLogic).
 Module ConseqFacts := GenConseqFacts (VericDef) (Conseq).
@@ -76,13 +88,38 @@ Proof.
       (eval_lvalue e1 rho)) -* P) ch (writable_writable0 WS) HM)].
   apply andp_left2. apply modus_ponens_wand.
 Qed.
-End VericExactStore.
+
+Lemma semax_copy_backward :
+  forall {CS : compspecs} {Espec : OracleKind} Delta e1 e2 P,
+  @CSHL_Def.semax CS Espec Delta (copy_pre CS Delta e1 e2 P)
+    (Sassign e1 e2) (normal_ret_assert P).
+Proof.
+  intros. unfold copy_pre.
+  do 2 (apply VericMinimumSeparationLogic.semax_extract_exists; intro).
+  apply semax_extract_prop; intros [CS0 [D0 [U [V W]]]].
+  eapply semax_post' with (R' := (x0 * (x0 -* P))%logic);
+    [apply andp_left2, modus_ponens_wand |].
+  pose proof (@semax_lemmas.semax_frame CS Espec Delta x (Sassign e1 e2)
+    (normal_ret_assert x0) (x0 -* P)) as F.
+  rewrite Clight_seplog.frame_normal in F. apply F.
+  - intros [ge ve te] te' A. assert (te = te') as <-; [|reflexivity].
+    apply Map.ext; intro i. destruct (A i); [contradiction | assumption].
+  - eapply semax.semax_cssub; [exact U |].
+    eapply semax_lemmas.semax_Delta_subsumption; [exact V |].
+    destruct W; eapply semax_conseq.semax_pre;
+      [| eapply semax_store_by_copy | | eapply semax_self_copy]; eauto; intro rho;
+      first [apply predicates_hered.andp_left2; exact (predicates_hered.derives_refl _)
+            | match goal with H : forall _, seplog.derives _ _ |- _ => destruct (H rho) as [D]; exact D end].
+Qed.
+
+Definition semax_switch_arg := @semax_switch.semax_switch_arg.
+End VericFusionBackward.
 
 Module DeepEmbeddedSoundness
        (Def: CLIGHT_SEPARATION_HOARE_LOGIC_DEF)
        (MinimumLogic: MINIMUM_CLIGHT_SEPARATION_HOARE_LOGIC with Module CSHL_Def := Def)
         (Sound: SEPARATION_HOARE_LOGIC_SOUNDNESS with Module CSHL_Def := Def)
-        (ExactStore: EXACT_STORE_BACKWARD with Module CSHL_Def := Def)
+        (Fusion: FUSION_BACKWARD with Module CSHL_Def := Def)
        <: SEPARATION_HOARE_LOGIC_SOUNDNESS.
 
 Module DeepEmbedded := DeepEmbedded (Def) (MinimumLogic).
@@ -190,13 +227,14 @@ Proof.
   + eapply MinimumLogic.semax_loop; eauto.
   + apply semax_extract_prop.
     intros.
-    apply MinimumLogic.semax_switch; auto.
+    apply Fusion.semax_switch_arg; auto.
   + apply CallB.semax_call_backward.
   + apply MinimumLogic.semax_return.
   + apply Sset.semax_set_ptr_compare_load_cast_load_backward.
-  + apply semax_orp.
+  + apply semax_orp; [apply semax_orp |].
     - apply Sassign.semax_store_store_union_hack_backward.
-    - apply ExactStore.semax_store_exact_backward.
+    - apply Fusion.semax_store_exact_backward.
+    - apply Fusion.semax_copy_backward.
   + apply MinimumLogic.semax_skip.
   + rewrite <- (log_normalize.andp_dup seplog.FF).
     unfold seplog.FF at 1.
@@ -306,6 +344,19 @@ Parameter semax_store_exact :
     (normal_ret_assert ((fun rho => exact_mapsto sh ch
       (force_val (sem_cast (typeof e2) (typeof e1) (eval_expr e2 rho)))
       (eval_lvalue e1 rho)) * P)).
+
+Parameter semax_copy_step :
+  forall {CS : compspecs} {Espec : OracleKind} Delta e1 e2 X Y,
+  copy_step CS Delta e1 e2 X Y ->
+  @CSHL_Def.semax CS Espec Delta X (Sassign e1 e2) (normal_ret_assert Y).
+
+Parameter semax_switch_long :
+  forall {CS : compspecs} {Espec : OracleKind} Delta (Q : environ -> mpred) a sl R,
+  is_long_type (typeof a) = true ->
+  (forall rho, Q rho |-- tc_expr Delta a rho) ->
+  (forall n, @CSHL_Def.semax CS Espec Delta (local (`eq (eval_expr a) `(Vlong n)) && Q)
+     (seq_of_labeled_statement (select_switch (Int64.unsigned n) sl)) (switch_ret_assert R)) ->
+  @CSHL_Def.semax CS Espec Delta Q (Sswitch a sl) R.
 End FUSION_MAIN_THEOREM_STATEMENT.
 
 Module MainTheorem: FUSION_MAIN_THEOREM_STATEMENT.
@@ -322,8 +373,10 @@ Module CSHL_MinimumLogic := DeepEmbeddedMinimumSeparationLogic.
 
 Module CSHL_PracticalLogic := DeepEmbeddedPracticalLogic.
 
-Module CSHL_Sound := DeepEmbeddedSoundness (VericDef) (VericMinimumSeparationLogic) (VericSound) (VericExactStore).
+Module CSHL_Sound := DeepEmbeddedSoundness (VericDef) (VericMinimumSeparationLogic) (VericSound) (VericFusionBackward).
 
 Definition semax_store_exact := @DeepEmbedded.semax_store_exact.
+Definition semax_copy_step := @DeepEmbedded.semax_copy_step.
+Definition semax_switch_long := @DeepEmbedded.semax_switch_long.
 
 End MainTheorem.

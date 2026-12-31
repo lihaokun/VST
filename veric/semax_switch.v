@@ -240,13 +240,14 @@ eapply pred_hereditary in Hw;
 apply assert_safe_jsafe; auto.
 Qed.
 
-Lemma semax_switch: 
+(* Cases are selected as in Clight, by [sem_switch_arg]. *)
+Lemma semax_switch_arg:
   forall {CS: compspecs} Espec Delta (Q: assert) a sl R,
-     is_int_type (typeof a) = true ->
+     is_int_type (typeof a) = true \/ is_long_type (typeof a) = true ->
      (forall rho, seplog.derives (Q rho) (tc_expr Delta a rho)) ->
-     (forall n,
-     semax Espec Delta (fun rho => andp (prop (eval_expr a rho = Vint n)) (Q rho))
-               (seq_of_labeled_statement (select_switch (Int.unsigned n) sl))
+     (forall v n, sem_switch_arg v (typeof a) = Some n ->
+     semax Espec Delta (fun rho => andp (prop (eval_expr a rho = v)) (Q rho))
+               (seq_of_labeled_statement (select_switch n sl))
                (switch_ret_assert R)) ->
      semax Espec Delta Q (Sswitch a sl) R.
 Proof.
@@ -288,9 +289,10 @@ rewrite andp_comm.
 rewrite (andp_comm (_ * _)%pred).
 rewrite !andp_assoc.
 apply derives_extract_prop; intro H0'.
-destruct (typeof a) eqn:?; inv H.
-destruct (eval_expr a rho) as [ | n | | | |] eqn:?;  try contradiction H0'.
-specialize (H1 n).
+assert (exists n, sem_switch_arg (@eval_expr CS a rho) (typeof a) = Some n) as [n Hn]
+  by (destruct H as [H | H]; destruct (typeof a); inv H;
+      destruct (eval_expr a rho); try contradiction H0'; eexists; reflexivity).
+clear H; specialize (H1 _ _ Hn).
 rewrite semax_eq in H1.
 match goal with |- ?A |-- _ => rewrite <- (TT_and A) end.
 eapply derives_trans; [apply andp_derives; [ | apply derives_refl] | ].
@@ -318,7 +320,7 @@ rewrite unfash_allp. rewrite !(allp_andp (Kswitch k)). apply allp_left with (Ksw
 rewrite unfash_allp. rewrite !(allp_andp F). apply allp_left with F.
 rewrite unfash_allp. rewrite !(allp_andp f). apply allp_left with f.
 rewrite prop_true_andp 
-  by (eapply closed_wrt_modvars_switch with (n:= Int.unsigned n); eauto).
+  by (eapply closed_wrt_modvars_switch with (n:= n); eauto).
 eapply derives_trans.
 apply andp_derives; [ | apply derives_refl].
 apply andp_derives; [ | apply derives_refl].
@@ -361,6 +363,21 @@ clear H1; rename H1' into H1.
 econstructor.
 + eapply eval_expr_relate; eauto.
 + fold rho.
- rewrite (*Heqv,*) (eval_expr_cenv_sub_Vint HGG _ _ _ Heqv), Heqt.
-reflexivity.
+ rewrite <- (eval_expr_cenv_sub_eq HGG); auto.
+ intro E; rewrite E in Hn; destruct (typeof a); discriminate.
+Qed.
+
+Lemma semax_switch: 
+  forall {CS: compspecs} Espec Delta (Q: assert) a sl R,
+     is_int_type (typeof a) = true ->
+     (forall rho, seplog.derives (Q rho) (tc_expr Delta a rho)) ->
+     (forall n,
+     semax Espec Delta (fun rho => andp (prop (eval_expr a rho = Vint n)) (Q rho))
+               (seq_of_labeled_statement (select_switch (Int.unsigned n) sl))
+               (switch_ret_assert R)) ->
+     semax Espec Delta Q (Sswitch a sl) R.
+Proof.
+intros. apply semax_switch_arg; auto.
+intros v n E. destruct (typeof a); inv H.
+destruct v; inv E. auto.
 Qed.
