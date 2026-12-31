@@ -1,5 +1,10 @@
 ![Verified Software Toolchain](chain.jpg)
 
+This fork builds the same VST library and Fusion API against ClightForge
+(`COMPCERT=semantics`, default) or official CompCert (`COMPCERT=platform`).
+For opam, pin `coq-vst` to `dev` or `release/compcert`, respectively.
+See [build instructions](BUILD_ORGANIZATION.md#this-fork-clightforge-semantics-default).
+
 ## Fusion: exact stores and overlapping integer views
 
 This branch extends **VST 2.16** to verify code that writes a wide integer and
@@ -28,9 +33,8 @@ The extensions currently provide:
 **Start with [the Fusion API and build guide](doc/fusion.md)**: module structure
 (§2), theorem signatures and prerequisites (§3–4), proof composition and the
 representation distinction (§5), installation/update (§6), and tests (§7).
-The maintained branch is **`fusion/vst-2.16`**, with one complete public interface.
 The currently validated environment is x86-64 little-endian, Rocq 9.0.0 and
-CompCert 3.17.
+CompCert 3.17 semantics.
 
 ## Upstream VST
 
@@ -51,8 +55,8 @@ The [LICENSE](LICENSE) file has information about copyright, licensing, and perm
 
 ## How to install:
 
-For this Fusion branch, follow [the standard opam instructions in the Fusion guide](doc/fusion.md).
-For general VST build options, see [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+For ClightForge, follow [BUILD_ORGANIZATION.md](BUILD_ORGANIZATION.md).
+For official CompCert, see the [Fusion guide](doc/fusion.md).
 
 ## Documentation:
 
