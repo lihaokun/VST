@@ -2,7 +2,7 @@
 Require Import VST.veric.SeparationLogic VST.veric.juicy_extspec.
 Require Import VST.veric.juicy_mem VST.veric.juicy_mem_lemmas VST.veric.res_predicates VST.veric.extend_tc.
 Require Import VST.veric.semax VST.veric.semax_lemmas VST.veric.semax_conseq VST.veric.semax_straight.
-Require Import VST.veric.expr_lemmas VST.veric.Clight_assert_lemmas VST.floyd.FusionExact.
+Require Import VST.veric.expr_lemmas VST.veric.Clight_assert_lemmas VST.floyd.FusionMemvals.
 Import expr2 Clight_seplog LiftNotation compcert.lib.Maps compcert_rmaps.
 
 Local Open Scope Z.

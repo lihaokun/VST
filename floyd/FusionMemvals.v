@@ -1,13 +1,22 @@
 (* Reusable exact memval ownership operations. See doc/fusion.md for the supported API. *)
 
-Require Import VST.floyd.proofauto.
-Require Import VST.floyd.library.
-Require Import VST.floyd.loadstore_mapsto.
+Require Import VST.veric.SeparationLogic VST.zlist.sublist.
 Require Import compcert.common.Memdata.
 Require Export VST.floyd.FusionExact.
 
 Local Open Scope Z.
 Local Open Scope logic.
+
+Definition address_memvals_at
+    (sh : share) (bl : list memval) (a : address) : mpred :=
+  predicates_hered.allp
+    (res_predicates.jam
+      (adr_range_dec a (Zlength bl))
+      (fun loc =>
+        res_predicates.yesat compcert_rmaps.RML.R.NoneP
+          (compcert_rmaps.VAL
+            (nth (Z.to_nat (snd loc - snd a)) bl Undef)) sh loc)
+      res_predicates.noat).
 
 Lemma address_memvals_at_app : forall sh bl1 bl2 b ofs,
   address_memvals_at sh (bl1 ++ bl2) (b, ofs) =
@@ -87,6 +96,12 @@ Proof.
   - split3; auto using encode_val_length.
   - exact Hw.
 Qed.
+
+Definition memvals_at (sh : share) (bl : list memval) (p : val) : mpred :=
+  match p with
+  | Vptr b ofs => address_memvals_at sh bl (b, Ptrofs.unsigned ofs)
+  | _ => FF
+  end.
 
 Definition pointer_aligned (ch : memory_chunk) (p : val) : Prop :=
   match p with

@@ -17,23 +17,6 @@ Definition exact_mapsto
   | _ => FF
   end.
 
-Definition address_memvals_at
-    (sh : share) (bl : list memval) (a : address) : mpred :=
-  predicates_hered.allp
-    (res_predicates.jam
-      (adr_range_dec a (Zlength bl))
-      (fun loc =>
-        res_predicates.yesat compcert_rmaps.RML.R.NoneP
-          (compcert_rmaps.VAL
-            (nth (Z.to_nat (snd loc - snd a)) bl Undef)) sh loc)
-      res_predicates.noat).
-
-Definition memvals_at (sh : share) (bl : list memval) (p : val) : mpred :=
-  match p with
-  | Vptr b ofs => address_memvals_at sh bl (b, Ptrofs.unsigned ofs)
-  | _ => FF
-  end.
-
 Definition exact_store_pre {CS : compspecs} (Delta : tycontext)
     (e1 e2 : expr) (P : environ -> mpred) : environ -> mpred :=
   EX sh : share, EX ch : memory_chunk,
