@@ -1,8 +1,6 @@
 (* Reusable exact memval ownership operations. See doc/fusion.md for the supported API. *)
 
-Require Import VST.floyd.proofauto.
-Require Import VST.floyd.library.
-Require Import VST.floyd.loadstore_mapsto.
+Require Import VST.veric.SeparationLogic VST.zlist.sublist.
 Require Import compcert.common.Memdata.
 Require Export VST.floyd.FusionExact.
 

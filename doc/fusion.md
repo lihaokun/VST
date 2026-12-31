@@ -24,6 +24,7 @@ VSU 组合使用。公共接口包括精确 store、memval 前缀借用与拼接
 | `FusionExact` | 精确编码 ownership、对齐、backward store assertion | 通常只使用谓词 |
 | `FusionMemvals` | 与业务布局无关的 memval 资源拼接、前缀及编码转换 | 仅高级视图/缓冲区证明需要 |
 | `FusionViews64` | Mint64 整数的低字、高字、宽读和 split/reassemble | 直接应用其公共定理 |
+| `FusionCopy` | 整对象赋值（By_copy）规则的前后条件与复制后读取等价 | 构造 `copy_step` 时使用 |
 | `FusionStore` | 普通 Floyd 的强 store wrapper，并导出上述视图 | 常用入口 |
 
 正常用户在 `proofauto` 环境下额外导入 `FusionStore` 即可。不必去 test 目录找 `.v`，
@@ -144,3 +145,18 @@ Floyd 可靠性定理与 Fusion 公共 API 共用 `util/floyd_assumptions.allowl
 所用 9 项公理的任意子集（包括空集）。
 
 `make install` 安装 Floyd 库和普通样例。Fusion 回归客户端只参与测试，不参与安装构建或复制。
+
+## 8. 整对象赋值与 64 位 switch
+
+sealed Floyd `semax` 另有两条规则，可靠性同样经 `MainTheorem.CSHL_Sound.semax_prog_sound` 覆盖：
+
+- `semax_copy_step`：`access_mode = By_copy` 的 `Sassign`（struct/union 整体赋值），前后条件由 `copy_step` 给出。
+  `copy_separate` 用于源、目标不重叠（不同块或区间不交），后置 `copy_result` 归还目标 `memory_block`、源断言，
+  以及两端相同的 `memvals_at` 字节（含填充）；`copy_same` 用于完全同址，断言保持不变。两者都要求两端同类型、
+  完整类型、按 `alignof_blockcopy` 对齐、目标可写。前置中的 `copy_conditions` 由 `tc_lvalue` 和 `eval_lvalue`
+  的 `local` 事实组成，可用 `entailer!` 证明。
+- `copy_result_load`：复制后，界内且两端均对齐的 `Mem.load` 读出同一值。
+- `semax_switch_long`：控制表达式为 `Tlong` 的 `Sswitch`，按 `Int64.unsigned n` 选择分支，与 `semax_switch` 同形。
+
+`copy_result` 不直接给出目标处的 `data_at`。`forward` 不自动处理这两类语句，`start_function` 接受同类型左值间的
+整体赋值。回归见 `progs64/fusion/copy_switch.v`。

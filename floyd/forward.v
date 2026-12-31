@@ -4282,7 +4282,12 @@ end.
 
 Fixpoint check_norm_stmt (s: statement) : diagnose_expr :=
 match s with
-| Sassign e1 e2 => DE_compose (check_norm_lvalue e1) (check_norm_expr e2)
+| Sassign e1 e2 => DE_compose (check_norm_lvalue e1)
+    (match access_mode (typeof e1), e2 with
+     | By_copy, (Evar _ _ | Ederef _ _ | Efield _ _ _) =>
+       if eqb_type (typeof e1) (typeof e2) then check_norm_lvalue e2 else DE_copy e2
+     | _, _ => check_norm_expr e2
+     end)
 | Sset _ e1 => check_norm_lvalue e1
 | Scall _ (Evar _ _) el => fold_right DE_compose DE_OK (map check_norm_expr el)
 | Scall _ e el => fold_right DE_compose DE_OK (map check_norm_expr (e::el))

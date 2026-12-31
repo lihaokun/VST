@@ -531,7 +531,7 @@ ZLIST_FILES= \
   sublist.v Zlength_solver.v list_solver.v
 
 FLOYD_FILES= \
-   FusionExact.v FusionExactSem.v FusionMemvals.v FusionViews64.v FusionStore.v \
+   FusionExact.v FusionExactSem.v FusionCopy.v FusionMemvals.v FusionViews64.v FusionStore.v \
    coqlib3.v base.v seplog_tactics.v typecheck_lemmas.v val_lemmas.v assert_lemmas.v find_nth_tactic.v const_only_eval.v \
    base2.v functional_base.v go_lower.v \
    library.v proofauto.v computable_theorems.v computable_functions.v \
@@ -717,7 +717,7 @@ CVFILES = $(patsubst %.c,$(PROGSDIR)/%.v,$(C_FILES))
 CVOFILES = $(patsubst %.c,$(PROGSDIR)/%.vo,$(C_FILES))
 
 FUSION_TEST_FILES=seed_program.v seed_union_rw.v bridges.v union_exact_seed_interface.v \
-  union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v
+  union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v copy_switch.v
 PROGS64_FILES=$(V64_ORDINARY) incr.v
 
 ifeq ($(BITSIZE),64)

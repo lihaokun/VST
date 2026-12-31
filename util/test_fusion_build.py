@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
-MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
+MODULES = ("FusionExact", "FusionExactSem", "FusionCopy", "FusionMemvals", "FusionViews64",
            "FusionStore", "SeparationLogicAsLogicSoundness")
 
 

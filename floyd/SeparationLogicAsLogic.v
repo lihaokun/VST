@@ -11,6 +11,8 @@ Require Import VST.veric.NullExtension.
 Require Import VST.floyd.val_lemmas VST.floyd.assert_lemmas.
 Require Import VST.floyd.SeparationLogicFacts.
 Require Import VST.floyd.FusionExact.
+Require Import VST.floyd.FusionCopy.
+Require VST.veric.semax_switch.
 Import LiftNotation.
 Import compcert.lib.Maps.
 Import Ctypes LiftNotation.
@@ -161,12 +163,12 @@ Inductive semax {CS: compspecs} {Espec: OracleKind} (Delta: tycontext): (environ
      @semax CS Espec Delta Q (Sloop body incr) R
 | semax_switch: forall (Q: environ->mpred) a sl R,
      (forall rho, Q rho |-- tc_expr Delta a rho) ->
-     (forall n,
+     (forall v n, Cop.sem_switch_arg v (typeof a) = Some n ->
      @semax CS Espec Delta 
-               (local (`eq (eval_expr a) `(Vint n)) &&  Q)
-               (seq_of_labeled_statement (select_switch (Int.unsigned n) sl))
+               (local (`eq (eval_expr a) `(v)) &&  Q)
+               (seq_of_labeled_statement (select_switch n sl))
                (switch_ret_assert R)) ->
-     @semax CS Espec Delta (!! (is_int_type (typeof a) = true) && Q) (Sswitch a sl) R
+     @semax CS Espec Delta (!! (is_int_type (typeof a) = true \/ is_long_type (typeof a) = true) && Q) (Sswitch a sl) R
 (*| semax_call_backward: forall ret a bl R,
      @semax CS Espec Delta
          (EX argsig: _, EX retsig: _, EX cc: _,
@@ -238,7 +240,7 @@ Inductive semax {CS: compspecs} {Espec: OracleKind} (Delta: tycontext): (environ
         (Sset id e) (normal_ret_assert P)
 | semax_store_store_union_hack_backward: forall (P: environ->mpred) e1 e2,
     @semax CS Espec Delta
-       (((EX sh: share, !! writable_share sh &&
+       ((((EX sh: share, !! writable_share sh &&
              |> ( (tc_lvalue Delta e1) &&  (tc_expr Delta (Ecast e2 (typeof e1)))  &&
              ((`(mapsto_ sh (typeof e1)) (eval_lvalue e1)) *
               (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`force_val (`(sem_cast (typeof e2) (typeof e1)) (eval_expr e2))) -* P))))
@@ -256,7 +258,7 @@ Inductive semax {CS: compspecs} {Espec: OracleKind} (Delta: tycontext): (environ
                     imp (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') ))
                       (P)))))
-        ) || exact_store_pre Delta e1 e2 P)
+        ) || exact_store_pre Delta e1 e2 P) || copy_pre CS Delta e1 e2 P)
         (Sassign e1 e2) (normal_ret_assert P)
 | semax_skip: forall P, @semax CS Espec Delta P Sskip (normal_ret_assert P)
 | semax_builtin: forall P opt ext tl el, @semax CS Espec Delta FF (Sbuiltin opt ext tl el) P
@@ -521,7 +523,7 @@ Lemma semax_assign_inv: forall {CS: compspecs} {Espec: OracleKind} Delta e1 e2 P
   @semax CS Espec Delta P (Sassign e1 e2) Q ->
   local (tc_environ Delta) && (allp_fun_id Delta && P) |--
       |={Ensembles.Full_set}=>
-       (((EX sh: share, !! writable_share sh &&
+       ((((EX sh: share, !! writable_share sh &&
              |> ( (tc_lvalue Delta e1) &&  (tc_expr Delta (Ecast e2 (typeof e1)))  &&
              ((`(mapsto_ sh (typeof e1)) (eval_lvalue e1)) *
               (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`force_val (`(sem_cast (typeof e2) (typeof e1)) (eval_expr e2))) -* |={Ensembles.Full_set}=> RA_normal Q))))
@@ -539,13 +541,16 @@ Lemma semax_assign_inv: forall {CS: compspecs} {Espec: OracleKind} Delta e1 e2 P
                     imp (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') ))
                        (|={Ensembles.Full_set}=> RA_normal Q)))))
-       ) || exact_store_pre Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q)).
+       ) || exact_store_pre Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q)) || copy_pre CS Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q)).
 Proof.
   intros.
   remember (Sassign e1 e2) as c eqn:?H.
   induction H; try solve [inv H0].
   + inv H0.
     reduce2derives.
+    apply orp_derives; [| unfold copy_pre;
+      do 2 (apply exp_derives; intro); apply andp_derives; [auto|];
+      apply sepcon_derives; [auto|]; apply wand_derives; [auto|]; apply fupd_intro].
     apply orp_derives; [| unfold exact_store_pre;
       do 2 (apply exp_derives; intro);
       apply andp_derives; [auto |]; apply later_derives;
@@ -575,6 +580,10 @@ Proof.
     derives_rewrite -> H.
     derives_rewrite -> (IHsemax eq_refl).
     reduceR.
+    apply orp_ENTAILL; [| unfold copy_pre;
+      do 2 (apply exp_ENTAILL; intro); apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl|];
+      apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl|];
+      apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl|]; apply derives_full_fupd_left, H1].
     apply orp_ENTAILL; [| unfold exact_store_pre;
       do 2 (apply exp_ENTAILL; intro);
       apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
@@ -964,12 +973,12 @@ Qed.
 Lemma semax_switch_inv: forall {CS: compspecs} {Espec: OracleKind} Delta P R a sl,
   @semax CS Espec Delta P (Sswitch a sl) R ->
   local (tc_environ Delta) && (allp_fun_id Delta && P) |--
-        |={Ensembles.Full_set}=> !! (is_int_type (typeof a) = true) && (tc_expr Delta a) &&
+        |={Ensembles.Full_set}=> !! (is_int_type (typeof a) = true \/ is_long_type (typeof a) = true) && (tc_expr Delta a) &&
         EX P': environ -> mpred,
-  !! (forall n,
+  !! (forall v n, Cop.sem_switch_arg v (typeof a) = Some n ->
      @semax CS Espec Delta 
-               (local (`eq (eval_expr a) `(Vint n)) && P')
-               (seq_of_labeled_statement (select_switch (Int.unsigned n) sl))
+               (local (`eq (eval_expr a) `(v)) && P')
+               (seq_of_labeled_statement (select_switch n sl))
                (switch_ret_assert R)) && P'.
 Proof.
   intros.
@@ -990,7 +999,7 @@ Proof.
     apply exp_derives; intros P''.
     apply andp_derives; auto.
     apply prop_derives; intro.
-    intro n; specialize (H6 n).
+    intros v n E; specialize (H6 v n E).
     eapply semax_conseq; [.. | exact H6].
     - apply derives_full_refl.
     - destruct R as [nR bR cR rR], R' as [nR' bR' cR' rR'].
@@ -1208,22 +1217,22 @@ Proof.
     - apply andp_left2, andp_left2, derives_refl.
     - rewrite andp_assoc.
       apply AuxDefs.semax_switch; [intros; simpl; solve_andp |].
-      intros.
-      specialize (IH (Int.unsigned n)).
+      intros v n E.
+      specialize (IH n).
       rewrite !exp_andp2.
       apply IH.
       intros P'.
-      apply semax_pre with (EX H: forall n0 : int,
-           semax Delta (local ((` eq) (eval_expr e) (` (Vint n0))) && P')
-             (seq_of_labeled_statement (select_switch (Int.unsigned n0) l))
-             (switch_ret_assert R), local ((` eq) (eval_expr e) (` (Vint n))) && P').
+      apply semax_pre with (EX H: forall v0 n0, Cop.sem_switch_arg v0 (typeof e) = Some n0 ->
+           semax Delta (local ((` eq) (eval_expr e) (` v0)) && P')
+             (seq_of_labeled_statement (select_switch n0 l))
+             (switch_ret_assert R), local ((` eq) (eval_expr e) (` v)) && P').
       * rewrite (andp_comm (prop _)), <- !andp_assoc, <- (andp_comm (prop _)).
         apply derives_extract_prop; intros.
         apply (exp_right H1).
         solve_andp.
       * apply IH.
         intros ?H.
-        auto.
+        eauto.
   + pose proof (fun x => semax_Slabel_inv _ _ _ _ _ (H x)).
     apply AuxDefs.semax_label.
     apply IHc.
@@ -1289,10 +1298,24 @@ Theorem semax_switch:
                (switch_ret_assert R)) ->
      @semax CS Espec Delta Q (Sswitch a sl) R.
 Proof.
-  intros.
-  pose proof AuxDefs.semax_switch _ _ _ _ _ H0 H1.
-  eapply semax_pre_simple; [| exact H2].
-  normalize.
+  intros. eapply semax_pre_simple; [|apply AuxDefs.semax_switch with (Q:=Q); [exact H0|]].
+  - apply andp_right; [apply prop_right; left; exact H|apply derives_refl].
+  - intros v n E. destruct (typeof a); inv H. destruct v; inv E. exact (H1 _).
+Qed.
+
+Theorem semax_switch_long:
+  forall {CS: compspecs} Espec Delta (Q: environ -> mpred) a sl R,
+     is_long_type (typeof a) = true ->
+     (forall rho, Q rho |-- tc_expr Delta a rho) ->
+     (forall n,
+     @semax CS Espec Delta (fun rho => andp (prop (eval_expr a rho = Vlong n)) (Q rho))
+               (seq_of_labeled_statement (select_switch (Int64.unsigned n) sl))
+               (switch_ret_assert R)) ->
+     @semax CS Espec Delta Q (Sswitch a sl) R.
+Proof.
+  intros. eapply semax_pre_simple; [|apply AuxDefs.semax_switch with (Q:=Q); [exact H0|]].
+  - apply andp_right; [apply prop_right; right; exact H|apply derives_refl].
+  - intros v n E. destruct (typeof a); inv H. destruct v; inv E. exact (H1 _).
 Qed.
 
 Module CallB: CLIGHT_SEPARATION_HOARE_LOGIC_CALL_BACKWARD with Module CSHL_Def := DeepEmbeddedDef.
@@ -1368,7 +1391,7 @@ Lemma semax_store_store_union_hack_backward:
       (Sassign e1 e2) (normal_ret_assert P).
 Proof.
   intros. eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
-  apply andp_left2, orp_right1, derives_refl.
+  apply andp_left2, orp_right1, orp_right1, derives_refl.
 Qed.
 
 End Sassign.
@@ -1391,7 +1414,18 @@ Lemma exact_store_backward:
       (Sassign e1 e2) (normal_ret_assert P).
 Proof.
   intros. eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
-  apply andp_left2, orp_right2, derives_refl.
+  apply andp_left2, orp_right1, orp_right2, derives_refl.
+Qed.
+
+Theorem semax_copy_step {CS:compspecs} {Espec:OracleKind} D l r X Y :
+  copy_step CS D l r X Y -> @semax CS Espec D X (Sassign l r) (normal_ret_assert Y).
+Proof.
+  intro H. eapply semax_pre; [|apply AuxDefs.semax_store_store_union_hack_backward].
+  apply andp_left2, orp_right2. unfold copy_pre.
+  apply (exp_right X), (exp_right Y). apply andp_right.
+  - apply prop_right. exists CS,D. split; [apply cspecs_sub_refl|]. split; [apply tycontext_sub_refl|assumption].
+  - rewrite <- (sepcon_emp X) at 1. apply sepcon_derives; [auto|].
+    apply wand_sepcon_adjoint. rewrite emp_sepcon. auto.
 Qed.
 
 Theorem semax_store_exact:
@@ -1588,7 +1622,7 @@ Proof.
   + eapply AuxDefs.semax_break; eauto.
   + eapply AuxDefs.semax_continue; eauto.
   + eapply AuxDefs.semax_loop; eauto.
-  + eapply semax_pre with (!! (is_int_type (typeof a) = true) && (Q && local (tc_environ Delta'))); [solve_andp |].
+  + eapply semax_pre with (!! (is_int_type (typeof a) = true \/ is_long_type (typeof a) = true) && (Q && local (tc_environ Delta'))); [solve_andp |].
     eapply AuxDefs.semax_switch.
     - intros; simpl.
       rewrite (add_andp _ _ (H0 _)).
@@ -1597,7 +1631,7 @@ Proof.
       constructor; apply Clight_assert_lemmas.tc_expr_sub; auto.
       eapply semax_lemmas.typecheck_environ_sub; eauto.
     - intros.
-      eapply semax_pre; [| apply H2].
+      eapply semax_pre; [| eapply H2; eauto].
       solve_andp.
   + eapply semax_pre; [| apply AuxDefs.semax_call_backward].
     apply exp_ENTAIL; intros argsig.
@@ -1710,6 +1744,7 @@ Proof.
       * apply ENTAIL_refl.
       * apply ENTAIL_refl.
   + eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
+    apply orp_ENTAIL; [|apply andp_left2; apply copy_sub; [apply cspecs_sub_refl|assumption]].
     apply orp_ENTAIL; [| unfold exact_store_pre;
       do 2 (apply exp_ENTAIL; intro);
       apply andp_ENTAIL; [apply ENTAIL_refl |];
@@ -1849,7 +1884,7 @@ Definition SETpre CS Delta id e P :=
           @subst mpred id (` (force_val (sem_cast (typeof e1) t1 v2))) P)).
 
 Definition ASSIGNpre (CS: compspecs) Delta e1 e2 P: environ -> mpred :=
-  ((EX sh : share,
+  (((EX sh : share,
            !! writable_share sh &&
            |> (tc_lvalue Delta e1 && tc_expr Delta (Ecast e2 (typeof e1)) &&
                ((` (mapsto_ sh (typeof e1))) (eval_lvalue e1) *
@@ -1870,7 +1905,7 @@ Definition ASSIGNpre (CS: compspecs) Delta e1 e2 P: environ -> mpred :=
                       ((` decode_encode_val)
                          ((` force_val)
                             ((` (sem_cast (typeof e2) (typeof e1))) (eval_expr e2)))
-                          (` ch) (` ch') (` v'))) P))))) || @exact_store_pre CS Delta e1 e2 P.
+                          (` ch) (` ch') (` v'))) P))))) || @exact_store_pre CS Delta e1 e2 P) || copy_pre CS Delta e1 e2 P.
 
 Definition STOREpre CS Delta e1 e2 P := (EX sh : share,
      !! writable_share sh &&
@@ -1971,12 +2006,12 @@ Proof.
   + eapply AuxDefs.semax_break; eauto.
   + eapply AuxDefs.semax_continue; eauto.
   + eapply AuxDefs.semax_loop; eauto.
-  + eapply semax_pre with (!! (is_int_type (typeof a) = true) && (Q && local (tc_environ Delta))); [solve_andp |].
+  + eapply semax_pre with (!! (is_int_type (typeof a) = true \/ is_long_type (typeof a) = true) && (Q && local (tc_environ Delta))); [solve_andp |].
     eapply AuxDefs.semax_switch.
     - intros. specialize (H rho). simpl. eapply derives_trans. apply andp_derives. apply H. apply derives_refl.
       simpl. unfold local, lift1; normalize. apply tc_expr_cspecs_sub; trivial.
-    - intros; simpl. specialize (H1 n); simpl in H1.
-      eapply semax_pre with (fun x : environ => local ((` (@eq val)) (@eval_expr CS a) (` (Vint n))) x &&  local ((` (@eq val)) (@eval_expr CS' a) (` (Vint n))) x && (Q x && local (tc_environ Delta) x)).
+    - intros v n E; simpl. specialize (H1 v n E); simpl in H1.
+      eapply semax_pre with (fun x : environ => local ((` (@eq val)) (@eval_expr CS a) (` v)) x &&  local ((` (@eq val)) (@eval_expr CS' a) (` v)) x && (Q x && local (tc_environ Delta) x)).
       * simpl. intros rho.
         apply andp_right; [| solve_andp].
         rewrite <- andp_assoc.
@@ -2104,6 +2139,7 @@ Proof.
   + apply semax_pre with (andp (ASSIGNpre CS Delta e1 e2 P) (ASSIGNpre CS' Delta e1 e2 P)).
     - intros rho. simpl. apply derives_extract_prop; intros TEDelta.
       apply andp_right. apply derives_refl. unfold ASSIGNpre; simpl.
+      apply orp_derives; [|exact (copy_sub CS CS' Delta Delta e1 e2 P CSUB (tycontext_sub_refl _) rho)].
       apply orp_derives; [| unfold exact_store_pre; simpl;
         apply exp_derives; intro sh; apply exp_derives; intro ch;
         normalize; apply later_derives;
@@ -2292,8 +2328,8 @@ Proof.
       replace (switch_ret_assert (frame_ret_assert R F)) with
         (frame_ret_assert (switch_ret_assert R) F)
         by (destruct R; simpl; f_equal; extensionality rho; apply pred_ext; normalize).
-      apply (H2 n).
-      eapply semax_lemmas.closed_Sswitch; eauto.
+      apply (H2 v n H3).
+      eapply semax_switch.closed_wrt_modvars_switch; eauto.
   + rewrite frame_normal.
     eapply semax_pre; [.. | apply AuxDefs.semax_call_backward; auto].
     - apply andp_left2.
@@ -2450,6 +2486,12 @@ Proof.
   + rewrite frame_normal.
     eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
     apply andp_left2.
+    rewrite distrib_orp_sepcon.
+    apply orp_derives.
+    2: { unfold copy_pre. do 2 (rewrite exp_sepcon1; apply exp_derives; intro).
+         normalize. rewrite sepcon_assoc. apply sepcon_derives; [auto|].
+         rewrite <- (emp_wand F) at 1. eapply derives_trans; [apply wand_frame_hor|].
+         apply wand_derives; [rewrite sepcon_emp; auto|auto]. }
     rewrite distrib_orp_sepcon.
     apply orp_derives; [| unfold exact_store_pre;
       rewrite exp_sepcon1; apply exp_derives; intro sh;
@@ -2775,6 +2817,8 @@ End DeepEmbeddedMinimumSeparationLogic.
 
 Definition exact_store_backward := @DeepEmbeddedMinimumSeparationLogic.exact_store_backward.
 Definition semax_store_exact := @DeepEmbeddedMinimumSeparationLogic.semax_store_exact.
+Definition semax_copy_step := @DeepEmbeddedMinimumSeparationLogic.semax_copy_step.
+Definition semax_switch_long := @DeepEmbeddedMinimumSeparationLogic.semax_switch_long.
 
 Module DeepEmbeddedPracticalLogic <: PRACTICAL_CLIGHT_SEPARATION_HOARE_LOGIC.
 
@@ -3285,9 +3329,9 @@ Proof.
       by (destruct Post', R; simpl; f_equal; auto).
     eapply AuxDefs.semax_loop; eauto.
   + apply AuxDefs.semax_switch; auto.
-    intros n; specialize (H2 n).
+    intros v n E; specialize (H2 v n E).
     simpl in H.
-    apply (nocontinue_ls_spec' _ (Int.unsigned n)) in H.
+    apply (nocontinue_ls_spec' _ n) in H.
     specialize (H2 H).
     apply H2; destruct Post', R; simpl; auto.
   + eapply semax_post with (normal_ret_assert R);
