@@ -53,13 +53,13 @@ mapfile -t used < "$work/used"
 if (( ${#used[@]} )); then
   query 'Locate Term' "${used[@]}"
   for i in "${!used[@]}"; do
-    # Other suffix matches are annotated, including same-named inductives.
+    # Only the requested constant is unannotated.
     full=$(awk '
-      /^(Constant|Inductive|Constructor|Variable) [^ ]+ \(shorter name to refer to it in current context is [^ ]+\)$/ { next }
-      /^Constant [^ ]+$/ { print $2; n++; next }
+      /^(Constant|Inductive|Constructor|Variable|Notation) [^[:space:]]+ \(shorter name to refer to it in current context is [^[:space:]]+\)$/ { next }
+      /^Constant [^[:space:]]+$/ { print $2; n++; next }
       { exit 1 }
       END { if (n != 1) exit 1 }
-    ' "${results[i]}") || fail "Cannot uniquely resolve ${used[i]}"
+    ' "${results[i]}") || { cat "${results[i]}" >&2; fail "Cannot uniquely resolve ${used[i]}"; }
     [[ .$full == *."${used[i]}" ]] || fail "Unexpected resolution for ${used[i]}: $full"
     grep -Fxq -- "$full" "$dir/floyd_assumptions.allowlist" || fail "Unexpected Floyd assumption: $full"
     echo "  $full"

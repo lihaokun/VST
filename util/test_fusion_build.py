@@ -14,6 +14,11 @@ MODULES = ("FusionExact", "FusionExactSem", "FusionMemvals", "FusionViews64",
 PLATFORM = Path(os.environ.get("OPAM_SWITCH_PREFIX", "/nonexistent")) / "lib/coq/user-contrib/compcert"
 requires_platform = unittest.skipUnless((PLATFORM / "compcert.config").is_file(),
                                         "requires an official CompCert in the opam switch")
+requires_coqc = unittest.skipUnless(shutil.which("coqc"), "requires Rocq")
+SEMANTICS_CONFIG = ("CLIGHTFORGE_PROFILE=x86_64-linux\nCOMPCERT_VERSION=3.17\n"
+                    "COMPCERT_ARCH=x86\nCOMPCERT_MODEL=64\nCOMPCERT_BITSIZE=64\n"
+                    "COMPCERT_ABI=standard\nCOMPCERT_SYSTEM=linux\nCOMPCERT_ENDIANNESS=little\n"
+                    "COMPCERT_ALIGN_INT64=8\nCOMPCERT_ALIGN_FLOAT64=8\n")
 
 
 @unittest.skipUnless(shutil.which("coqtop"), "requires Rocq")
@@ -51,10 +56,11 @@ class FloydAssumptionTests(unittest.TestCase):
                    "Unexpected Floyd assumption: Top.Other.Classical_Prop.classic")
         self.audit(setup + "Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.")
 
-    def test_annotated_inductive_is_not_another_constant(self):
+    def test_annotated_inductive_and_notation(self):
         self.audit("""
             Require Stdlib.Logic.Classical_Prop.
             Module Other. Module Classical_Prop. Inductive classic : Set := C. End Classical_Prop. End Other.
+            Module Aliases. Module Classical_Prop. Notation classic := True. End Classical_Prop. End Aliases.
             Definition Floyd_sound := Stdlib.Logic.Classical_Prop.classic.
         """)
 
@@ -78,9 +84,16 @@ class FloydAssumptionTests(unittest.TestCase):
         self.audit(setup + 'Axiom fake : "a\nfake\n     : Prop" = "b".\nDefinition Floyd_sound := fake.',
                    "Unexpected assumptions for Floyd_sound")
 
+    def test_string_cannot_hide_axiom(self):
+        self.audit(r"""
+            Require Import Stdlib.Strings.String. Open Scope string_scope.
+            Axiom r2 : False /\ ("Closed under the global context" = "x").
+            Definition Floyd_sound := r2.
+        """, "Unexpected Floyd assumption: Top.r2")
+
     def test_incomplete_probe(self):
         self.audit("(* Definition Floyd_sound := I. *)", "Floyd_sound")
-        self.audit("Definition Floyd_sound := I.\nQuit.", "")
+        self.audit("Definition Floyd_sound := I.\nQuit.", "Syntax error: illegal begin of vernac")
         self.audit("Definition Floyd_sound := I.", "Missing result", coqtop="true")
 
 
@@ -185,6 +198,36 @@ class BuildTests(unittest.TestCase):
         self.assertIn("progs64/reverse.vo", files)
         self.assertEqual([f for f in files if f.startswith("progs64/fusion/")], [])
 
+    def write_component(self, root, lib):
+        (root / "semantics.json").write_text("{}")
+        (root / "semantics.config").write_text(SEMANTICS_CONFIG)
+        objects = [lib / p for p in ("compcert/cfrontend/Clight.vo", "Flocq/Core/Core.vo")]
+        for obj in objects:
+            obj.parent.mkdir(parents=True)
+            obj.write_bytes(b"prebuilt")
+            obj.with_suffix(".v").touch()
+        return objects
+
+    @requires_coqc
+    def test_semantics_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_component(root, root)
+            cmd = ["make", "-o", ".depend", "nothing", "COMPCERT=semantics", f"SEMANTICS_DIR={root}"]
+            env = {**os.environ, "SEMANTICS_MANIFEST": "   ", "COMPCERT_ENDIANNESS": "little"}
+            subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, check=True, timeout=30)
+            for name, config, error in (
+                ("internal key", SEMANTICS_CONFIG + "COMPCERT_BUILD_FROM_SRC=true\n", "Invalid Make assignment"),
+                ("wrong endian", SEMANTICS_CONFIG.replace("little", "big"), "Unsupported ClightForge"),
+                ("missing key", SEMANTICS_CONFIG.replace("COMPCERT_ENDIANNESS=little\n", ""), "Unsupported ClightForge"),
+            ):
+                with self.subTest(name):
+                    (root / "semantics.config").write_text(config)
+                    result = subprocess.run(cmd, cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(error, result.stderr)
+
+    @requires_coqc
     def test_split_install_keeps_component_read_only(self):
         with tempfile.TemporaryDirectory(prefix="vst+forge-") as tmp:
             work = Path(tmp).resolve()
@@ -192,14 +235,7 @@ class BuildTests(unittest.TestCase):
                          "floyd", "progs", "progs64", "concurrency", "atomics"):
                 (work / name).symlink_to(ROOT / name)
             (work / ".depend").touch()
-            (work / "semantics.json").write_text("{}")
-            (work / "semantics.config").write_text("CLIGHTFORGE_PROFILE=x86_64-linux\nCOMPCERT_VERSION=3.17\n"
-                                                  "COMPCERT_ARCH=x86\nCOMPCERT_BITSIZE=64\n")
-            objects = [work / "lib" / p for p in ("compcert/cfrontend/Clight.vo", "Flocq/Core/Core.vo")]
-            for obj in objects:
-                obj.parent.mkdir(parents=True)
-                obj.write_bytes(b"prebuilt")
-                obj.with_suffix(".v").touch()
+            objects = self.write_component(work, work / "lib")
             result = subprocess.run([
                 "make", "-Bn", "-o", ".depend", "install", *objects, work / "floyd/tcb.vo",
                 "COMPCERT=semantics", "SEMANTICS_DIR=lib", "SEMANTICS_MANIFEST=semantics.json",

@@ -89,15 +89,19 @@ ifeq ($(COMPCERT),semantics)
   endif
   # Treat both paths as data, including '+' in opam switch names.
   override SEMANTICS_DIR := $(abspath $(value SEMANTICS_DIR))
-  override SEMANTICS_MANIFEST := $(abspath $(or $(value SEMANTICS_MANIFEST),$(SEMANTICS_DIR)/semantics.json))
-  ifneq ($(shell printf %s '$(subst ','"'"',$(SEMANTICS_DIR)$(SEMANTICS_MANIFEST))' | LC_ALL=C tr -d 'A-Za-z0-9_./+-' | wc -c),0)
+  override SEMANTICS_MANIFEST := $(abspath $(or $(strip $(value SEMANTICS_MANIFEST)),$(SEMANTICS_DIR)/semantics.json))
+  ifneq ($(strip $(shell printf %s '$(subst ','"'"',$(SEMANTICS_DIR)$(SEMANTICS_MANIFEST))' | LC_ALL=C tr -d 'A-Za-z0-9_./+-' | wc -c)),0)
     $(error Unsupported SEMANTICS_DIR or SEMANTICS_MANIFEST path)
   endif
   override COMPCERT_CONFIG := $(dir $(SEMANTICS_MANIFEST))semantics.config
   $(foreach f,$(SEMANTICS_MANIFEST) $(COMPCERT_CONFIG) $(SEMANTICS_DIR)/compcert/cfrontend/Clight.vo $(SEMANTICS_DIR)/Flocq/Core/Core.vo,\
     $(if $(shell test -f '$(f)' && test -s '$(f)' && echo yes),,$(error Missing or empty component file: $(f))))
-  # Only literal assignments may reach include. ClightForge verifies the payload.
-  ifeq ($(shell LC_ALL=C awk '!/^(CLIGHTFORGE_PROFILE|COMPCERT_[A-Z0-9_]+)=[A-Za-z0-9_.+-]+$$/ {exit 1}' '$(COMPCERT_CONFIG)' && echo ok),)
+  # Only the profile's literal assignments may reach include, never build switches.
+  override SEMANTICS_KEYS := CLIGHTFORGE_PROFILE $(addprefix COMPCERT_,VERSION ARCH MODEL BITSIZE \
+    ABI SYSTEM ENDIANNESS ALIGN_INT64 ALIGN_FLOAT64)
+  ifeq ($(shell LC_ALL=C awk -F= -v keys=' $(SEMANTICS_KEYS) ' \
+    '!/^[A-Z0-9_]+=[A-Za-z0-9_.+-]+$$/ || !index(keys, " " $$1 " ") || seen[$$1]++ {exit 1}' \
+    '$(COMPCERT_CONFIG)' && echo ok),)
     $(error Invalid Make assignment in $(COMPCERT_CONFIG))
   endif
   override COMPCERT_SRC_DIR := __NONE__
@@ -206,12 +210,15 @@ else
 
   ifneq ($(COMPCERT),semantics)
     override COMPCERT_CONFIG := $(COMPCERT_INST_DIR)/compcert.config
+  else
+    # A missing setting must not be supplied by the environment or command line.
+    $(foreach k,$(SEMANTICS_KEYS),$(eval override undefine $(k)))
   endif
   include $(COMPCERT_CONFIG)
 
   ifeq ($(COMPCERT),semantics)
-    ifneq ($(CLIGHTFORGE_PROFILE):$(COMPCERT_VERSION):$(COMPCERT_ARCH):$(COMPCERT_BITSIZE),x86_64-linux:3.17:x86:64)
-      $(error Unsupported ClightForge profile or CompCert version in $(COMPCERT_CONFIG))
+    ifneq ($(foreach k,$(SEMANTICS_KEYS),$($(k))),x86_64-linux 3.17 x86 64 64 standard linux little 8 8)
+      $(error Unsupported ClightForge configuration in $(COMPCERT_CONFIG))
     endif
   endif
 
