@@ -234,7 +234,8 @@ Inductive semax {CS: compspecs} {Espec: OracleKind} (Delta: tycontext): (environ
          |> ( (tc_lvalue Delta e1) &&
               local (`(tc_val t1) (`(eval_cast (typeof e1) t1 v2))) &&
               (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`v2) * TT) &&
-              subst id (`(force_val (sem_cast (typeof e1) t1 v2))) P)))
+              subst id (`(force_val (sem_cast (typeof e1) t1 v2))) P)) ||
+        exact_load_sem_pre Delta id e P)
         (Sset id e) (normal_ret_assert P)
 | semax_store_store_union_hack_backward: forall (P: environ->mpred) e1 e2,
     @semax CS Espec Delta
@@ -256,7 +257,7 @@ Inductive semax {CS: compspecs} {Espec: OracleKind} (Delta: tycontext): (environ
                     imp (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') ))
                       (P)))))
-        ) || exact_store_pre Delta e1 e2 P)
+        ) || (exact_store_pre Delta e1 e2 P || exact_store_sem_pre Delta e1 e2 P))
         (Sassign e1 e2) (normal_ret_assert P)
 | semax_skip: forall P, @semax CS Espec Delta P Sskip (normal_ret_assert P)
 | semax_builtin: forall P opt ext tl el, @semax CS Espec Delta FF (Sbuiltin opt ext tl el) P
@@ -283,6 +284,19 @@ forall Espec ts x,
       (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) (stackframe_of f))
 end.
 
+Definition semax_body_widen
+   (w: ident -> bool)
+   (V: varspecs) (G: funspecs) {C: compspecs} (f: function) (spec: ident * funspec): Prop :=
+match spec with (_, mk_funspec fsig cc A P Q _ _) =>
+  fst fsig = map snd (fst (fn_funsig f)) /\
+  snd fsig = snd (fn_funsig f) /\
+forall Espec ts x,
+  @semax C Espec (func_tycontext_widen w f V G nil)
+      (fun rho => Clight_seplog.close_precondition (map fst f.(fn_params)) (P ts x) rho * stackframe_of f rho)
+       f.(fn_body)
+      (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) (stackframe_of f))
+end.
+
 Inductive semax_func: forall {Espec: OracleKind} (V: varspecs) (G: funspecs) {C: compspecs} (ge: Genv.t Clight.fundef type)(fdecs: list (ident * Clight.fundef)) (G1: funspecs), Prop :=
 | semax_func_nil:   forall {Espec: OracleKind},
     forall V G C ge, @semax_func Espec V G C ge nil nil
@@ -300,6 +314,23 @@ Inductive semax_func: forall {Espec: OracleKind} (V: varspecs) (G: funspecs) {C:
        f.(fn_callconv) = cc ->
        Genv.find_symbol ge id = Some b -> Genv.find_funct_ptr ge b = Some (Internal f) -> 
       semax_body V G f (id, mk_funspec fsig cc A P Q NEP NEQ)->
+      semax_func V G ge fs G' ->
+      semax_func V G ge ((id, Internal f)::fs)
+                 ((id, mk_funspec fsig cc A P Q NEP NEQ)  :: G')
+| semax_func_cons_widen:
+  forall {Espec: OracleKind},
+     forall w fs id f fsig cc A P Q NEP NEQ (V: varspecs) (G G': funspecs) {C: compspecs} ge b,
+      andb (id_in_list id (map (@fst _ _) G))
+      (andb (negb (id_in_list id (map (@fst ident Clight.fundef) fs)))
+        (semax_body_params_ok f)) = true ->
+      Forall
+         (fun it : ident * type =>
+          complete_type cenv_cs (snd it) =
+          true) (fn_vars f) ->
+       var_sizes_ok (f.(fn_vars)) ->
+       f.(fn_callconv) = cc ->
+       Genv.find_symbol ge id = Some b -> Genv.find_funct_ptr ge b = Some (Internal f) ->
+      semax_body_widen w V G f (id, mk_funspec fsig cc A P Q NEP NEQ)->
       semax_func V G ge fs G' ->
       semax_func V G ge ((id, Internal f)::fs)
                  ((id, mk_funspec fsig cc A P Q NEP NEQ)  :: G')
@@ -539,18 +570,25 @@ Lemma semax_assign_inv: forall {CS: compspecs} {Espec: OracleKind} Delta e1 e2 P
                     imp (local  ((`decode_encode_val )
                          ((` force_val) ((`(sem_cast (typeof e2) (typeof e1))) (eval_expr e2))) (`ch) (`ch') (`v') ))
                        (|={Ensembles.Full_set}=> RA_normal Q)))))
-       ) || exact_store_pre Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q)).
+       ) || (exact_store_pre Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q) ||
+             exact_store_sem_pre Delta e1 e2 (|={Ensembles.Full_set}=> RA_normal Q))).
 Proof.
   intros.
   remember (Sassign e1 e2) as c eqn:?H.
   induction H; try solve [inv H0].
   + inv H0.
     reduce2derives.
-    apply orp_derives; [| unfold exact_store_pre;
-      do 2 (apply exp_derives; intro);
-      apply andp_derives; [auto |]; apply later_derives;
-      apply andp_derives; [auto |]; apply sepcon_derives; [auto |];
-      apply wand_derives; [auto |]; apply fupd_intro].
+    apply orp_derives; [| apply orp_derives;
+      [unfold exact_store_pre;
+        do 2 (apply exp_derives; intro);
+        apply andp_derives; [auto |]; apply later_derives;
+        apply andp_derives; [auto |]; apply sepcon_derives; [auto |];
+        apply wand_derives; [auto |]; apply fupd_intro
+      | unfold exact_store_sem_pre;
+        do 5 (apply exp_derives; intro);
+        apply andp_derives; [auto |]; apply andp_derives; [auto |];
+        apply later_derives; apply sepcon_derives; [auto |];
+        apply wand_derives; [auto |]; apply fupd_intro]].
     apply orp_derives.
     - apply exp_derives; intro sh.
       apply andp_derives; auto.
@@ -575,14 +613,23 @@ Proof.
     derives_rewrite -> H.
     derives_rewrite -> (IHsemax eq_refl).
     reduceR.
-    apply orp_ENTAILL; [| unfold exact_store_pre;
-      do 2 (apply exp_ENTAILL; intro);
-      apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
-      apply later_ENTAILL;
-      apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
-      apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl |];
-      apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |];
-      apply derives_full_fupd_left, H1].
+    apply orp_ENTAILL; [| apply orp_ENTAILL;
+      [unfold exact_store_pre;
+        do 2 (apply exp_ENTAILL; intro);
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply later_ENTAILL;
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply derives_full_fupd_left, H1
+      | unfold exact_store_sem_pre;
+        do 5 (apply exp_ENTAILL; intro);
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply later_ENTAILL;
+        apply sepcon_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply wand_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+        apply derives_full_fupd_left, H1]].
     apply orp_ENTAILL.
     - apply exp_ENTAILL; intro sh.
       apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |].
@@ -718,13 +765,19 @@ Lemma semax_Sset_inv: forall {CS: compspecs} {Espec: OracleKind} Delta P R id e,
          |> ( (tc_lvalue Delta e1) &&
               local (`(tc_val t1) (`(eval_cast (typeof e1) t1 v2))) &&
               (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`v2) * TT) &&
-              subst id (`(force_val (sem_cast (typeof e1) t1 v2))) (|={Ensembles.Full_set}=> RA_normal R)))).
+              subst id (`(force_val (sem_cast (typeof e1) t1 v2))) (|={Ensembles.Full_set}=> RA_normal R))) ||
+      exact_load_sem_pre Delta id e (|={Ensembles.Full_set}=> RA_normal R)).
 Proof.
   intros.
   remember (Sset id e) as c eqn:?H.
   induction H; try solve [inv H0].
   + inv H0.
     reduce2derives.
+    apply orp_derives; [| unfold exact_load_sem_pre;
+      do 8 (apply exp_derives; intro);
+      apply andp_derives; [auto |]; apply andp_derives; [auto |];
+      apply later_derives; apply andp_derives; [auto |];
+      apply subst_derives; apply fupd_intro].
     apply orp_derives; [apply orp_derives; [apply orp_derives |] |].
     - apply later_derives.
       apply andp_derives; auto.
@@ -763,6 +816,18 @@ Proof.
     derives_rewrite -> H.
     derives_rewrite -> (IHsemax eq_refl); clear IHsemax.
     reduceR.
+    apply orp_ENTAILL; [| unfold exact_load_sem_pre;
+      do 8 (apply exp_ENTAILL; intro);
+      normalize;
+      destruct H0 as [He [Hid [HR [HM [HV [Hdec [Hvres Heval]]]]]]];
+      apply andp_ENTAILL; [reduceLL; apply ENTAIL_refl |];
+      apply later_ENTAILL;
+      unfold typeof_temp in Hid;
+      destruct ((temp_types Delta) ! id) eqn:?H; inv Hid;
+      eapply andp_subst_ENTAILL; [eauto | | reduceLL; apply ENTAIL_refl |];
+      [intro rho; unfold_lift; unfold local, lift1; simpl; apply prop_right;
+       apply tc_val_tc_val'; exact Hvres
+      | apply derives_full_fupd_left; auto]].
     apply orp_ENTAILL; [apply orp_ENTAILL; [apply orp_ENTAILL |] |].
     - apply later_ENTAILL.
       unfold tc_temp_id, typecheck_temp_id.
@@ -1313,7 +1378,48 @@ Module Sset: CLIGHT_SEPARATION_HOARE_LOGIC_SSET_BACKWARD with Module CSHL_Def :=
 
 Module CSHL_Def := DeepEmbeddedDef.
 
-Definition semax_set_ptr_compare_load_cast_load_backward := @AuxDefs.semax_set_ptr_compare_load_cast_load_backward.
+Lemma semax_set_ptr_compare_load_cast_load_backward:
+  forall {CS: compspecs} {Espec: OracleKind} (Delta: tycontext) (P: environ->mpred) id e,
+    @semax CS Espec Delta
+       ((|> ( (tc_expr Delta e) &&
+             (tc_temp_id id (typeof e) Delta e) &&
+             subst id (eval_expr e) P)) ||
+        (EX cmp: Cop.binary_operation, EX e1: expr, EX e2: expr,
+         EX ty: type, EX sh1: share, EX sh2: share,
+          !! (e = Ebinop cmp e1 e2 ty /\
+              sepalg.nonidentity sh1 /\ sepalg.nonidentity sh2 /\
+              is_comparison cmp = true /\
+              eqb_type (typeof e1) int_or_ptr_type = false /\
+              eqb_type (typeof e2) int_or_ptr_type = false /\
+              typecheck_tid_ptr_compare Delta id = true) &&
+            ( |> ( (tc_expr Delta e1) &&
+              (tc_expr Delta e2)  &&
+          local (`(blocks_match cmp) (eval_expr e1) (eval_expr e2)) &&
+          (`(mapsto_ sh1 (typeof e1)) (eval_expr e1) * TT) &&
+          (`(mapsto_ sh2 (typeof e2)) (eval_expr e2) * TT) &&
+          subst id (eval_expr (Ebinop cmp e1 e2 ty)) P))) ||
+        (EX sh: share, EX t2: type, EX v2: val,
+              !! (typeof_temp Delta id = Some t2 /\
+                  is_neutral_cast (typeof e) t2 = true /\
+                  readable_share sh) &&
+         |> ( (tc_lvalue Delta e) &&
+              local (`(tc_val (typeof e) v2)) &&
+              (`(mapsto sh (typeof e)) (eval_lvalue e) (`v2) * TT) &&
+              subst id (`v2) P)) ||
+        (EX sh: share, EX e1: expr, EX t1: type, EX v2: val,
+              !! (e = Ecast e1 t1 /\
+                  typeof_temp Delta id = Some t1 /\
+                  cast_pointer_to_bool (typeof e1) t1 = false /\
+                  readable_share sh) &&
+         |> ( (tc_lvalue Delta e1) &&
+              local (`(tc_val t1) (`(eval_cast (typeof e1) t1 v2))) &&
+              (`(mapsto sh (typeof e1)) (eval_lvalue e1) (`v2) * TT) &&
+              subst id (`(force_val (sem_cast (typeof e1) t1 v2))) P)))
+        (Sset id e) (normal_ret_assert P).
+Proof.
+  intros. eapply semax_pre; [| apply AuxDefs.semax_set_ptr_compare_load_cast_load_backward].
+  apply andp_left2, orp_right1, derives_refl.
+Qed.
 
 End Sset.
 
@@ -1391,7 +1497,7 @@ Lemma exact_store_backward:
       (Sassign e1 e2) (normal_ret_assert P).
 Proof.
   intros. eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
-  apply andp_left2, orp_right2, derives_refl.
+  apply andp_left2, orp_right2, orp_right1, derives_refl.
 Qed.
 
 Theorem semax_store_exact:
@@ -1419,6 +1525,109 @@ Proof.
   apply wand_sepcon_adjoint.
   rewrite sepcon_comm; apply derives_refl.
 Qed.
+
+Lemma exact_store_sem_backward:
+  forall {CS: compspecs} {Espec: OracleKind} Delta e1 e2 P,
+    @semax CS Espec Delta (exact_store_sem_pre Delta e1 e2 P)
+      (Sassign e1 e2) (normal_ret_assert P).
+Proof.
+  intros. eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
+  apply andp_left2, orp_right2, orp_right2, derives_refl.
+Qed.
+
+Theorem semax_store_exact_sem:
+  forall {CS: compspecs} {Espec: OracleKind} (Delta: tycontext)
+    e1 e2 sh ch (B: environ -> Prop) (v p: environ -> val) (P: environ -> mpred),
+    writable0_share sh ->
+    access_mode (typeof e1) = By_value ch ->
+    type_is_volatile (typeof e1) = false ->
+    exact_store_sem_eval Delta e1 e2 B v p ->
+    @semax CS Espec Delta
+      (fun rho => !! B rho && |> (mapsto_ sh (typeof e1) (p rho) * P rho))
+      (Sassign e1 e2)
+      (normal_ret_assert
+        (fun rho => !! B rho && (exact_mapsto sh ch (v rho) (p rho) * P rho))).
+Proof.
+  intros.
+  eapply semax_pre; [| apply exact_store_sem_backward].
+  unfold exact_store_sem_pre.
+  apply (exp_right sh), (exp_right ch), (exp_right B), (exp_right v), (exp_right p).
+  apply andp_right; [apply prop_right; auto |].
+  apply andp_left2.
+  intro rho; simpl.
+  apply andp_derives; [apply derives_refl |].
+  apply later_derives.
+  apply sepcon_derives; [apply derives_refl |].
+  apply wand_sepcon_adjoint.
+  rewrite sepcon_comm.
+  normalize.
+Qed.
+
+Lemma exact_load_sem_backward:
+  forall {CS: compspecs} {Espec: OracleKind} Delta id e P,
+    @semax CS Espec Delta (exact_load_sem_pre Delta id e P)
+      (Sset id e) (normal_ret_assert P).
+Proof.
+  intros. eapply semax_pre; [| apply AuxDefs.semax_set_ptr_compare_load_cast_load_backward].
+  apply andp_left2, orp_right2, derives_refl.
+Qed.
+
+Theorem semax_load_exact_sem:
+  forall {CS: compspecs} {Espec: OracleKind} (Delta: tycontext)
+    sh ch id e1 tcast (B: environ -> Prop) (p: environ -> val)
+    (v vres: val) (P: environ -> mpred),
+    typeof_temp Delta id = Some int_or_ptr_type ->
+    readable_share sh ->
+    access_mode (typeof e1) = By_value ch ->
+    type_is_volatile (typeof e1) = false ->
+    decode_val ch (encode_val ch v) = v ->
+    is_pointer_or_integer vres ->
+    exact_load_sem_eval Delta e1 tcast B p v vres ->
+    (forall rho, !! B rho && P rho |-- exact_mapsto sh ch v (p rho) * TT) ->
+    @semax CS Espec Delta
+      (fun rho => !! B rho && |> P rho)
+      (Sset id (match tcast with None => e1 | Some t => Ecast e1 t end))
+      (normal_ret_assert
+        (fun rho => EX old: val, !! (eval_id id rho = vres) && subst id (`old) P rho)).
+Proof.
+  intros CS Espec Delta sh ch id e1 tcast B p v vres P Hid RSH Hmode Hvol Hdec Hvres Heval Hent.
+  eapply semax_pre; [| apply exact_load_sem_backward].
+  unfold exact_load_sem_pre.
+  apply (exp_right sh), (exp_right ch), (exp_right e1), (exp_right tcast),
+        (exp_right B), (exp_right p), (exp_right v), (exp_right vres).
+  apply andp_right; [apply prop_right; repeat split; auto |].
+  intro rho; simpl.
+  unfold local, lift1; simpl.
+  apply andp_right; [solve_andp |].
+  eapply derives_trans.
+  - apply andp_right; [apply andp_left1, now_later |].
+    apply andp_right; [apply andp_left2, andp_left1, now_later | apply andp_left2, andp_left2, derives_refl].
+  - rewrite <- !later_andp.
+    apply later_derives.
+    apply andp_right.
+    + apply andp_left2. apply Hent.
+    + apply derives_extract_prop; intros TC.
+      apply andp_left2.
+      unfold subst, liftx, lift; simpl.
+      apply (exp_right (eval_id id rho)).
+      apply andp_right.
+      * apply prop_right. unfold eval_id, env_set, force_val; simpl.
+        rewrite Map.gss. reflexivity.
+      * assert (Henv : env_set (env_set rho id vres) id (eval_id id rho) = rho).
+        { unfold env_set. simpl. rewrite Map.override.
+          unfold eval_id.
+          destruct TC as [TCte _].
+          unfold typecheck_temp_environ in TCte.
+          unfold typeof_temp in Hid.
+          destruct ((temp_types Delta) ! id) eqn:E; inv Hid.
+          destruct (TCte _ _ E) as [v0 [Hv0 _]].
+          rewrite Hv0. simpl.
+          destruct rho; simpl in *. f_equal.
+          rewrite Map.override_same; auto. }
+        rewrite Henv. apply derives_refl.
+Qed.
+
+Definition semax_func_cons_widen := @AuxDefs.semax_func_cons_widen (@Def.semax_external).
 
 Definition semax_skip := @AuxDefs.semax_skip.
 
@@ -1647,6 +1856,15 @@ Proof.
       eapply semax_lemmas.typecheck_environ_sub; eauto.
     - simpl; auto.
   + eapply semax_pre; [| apply AuxDefs.semax_set_ptr_compare_load_cast_load_backward].
+    apply orp_ENTAIL; [| unfold exact_load_sem_pre;
+      do 8 (apply exp_ENTAIL; intro);
+      apply andp_ENTAIL; [| apply ENTAIL_refl];
+      unfold local, lift1; intro rho; simpl; normalize;
+      destruct H1 as [He [Hid [HR [HM [HV [Hdec [Hvres Heval]]]]]]];
+      repeat split; auto;
+      [eapply Clight_assert_lemmas.typeof_temp_sub; eauto
+      | intros ge ve te m rho0 Hsub Hrho0 TC' HB0;
+        eapply Heval; eauto; eapply semax_lemmas.typecheck_environ_sub; eauto]].
     apply orp_ENTAIL; [apply orp_ENTAIL; [apply orp_ENTAIL |] |].
     - apply later_ENTAIL.
       apply andp_ENTAIL; [| apply ENTAIL_refl].
@@ -1710,15 +1928,24 @@ Proof.
       * apply ENTAIL_refl.
       * apply ENTAIL_refl.
   + eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
-    apply orp_ENTAIL; [| unfold exact_store_pre;
-      do 2 (apply exp_ENTAIL; intro);
-      apply andp_ENTAIL; [apply ENTAIL_refl |];
-      apply later_ENTAIL; apply andp_ENTAIL; [| apply ENTAIL_refl];
-      apply andp_ENTAIL;
-      unfold local, lift1; intro rho; simpl; normalize;
-      constructor; [apply Clight_assert_lemmas.tc_lvalue_sub |
-                    apply Clight_assert_lemmas.tc_expr_sub]; auto;
-      eapply semax_lemmas.typecheck_environ_sub; eauto].
+    apply orp_ENTAIL; [| apply orp_ENTAIL;
+      [unfold exact_store_pre;
+        do 2 (apply exp_ENTAIL; intro);
+        apply andp_ENTAIL; [apply ENTAIL_refl |];
+        apply later_ENTAIL; apply andp_ENTAIL; [| apply ENTAIL_refl];
+        apply andp_ENTAIL;
+        unfold local, lift1; intro rho; simpl; normalize;
+        constructor; [apply Clight_assert_lemmas.tc_lvalue_sub |
+                      apply Clight_assert_lemmas.tc_expr_sub]; auto;
+        eapply semax_lemmas.typecheck_environ_sub; eauto
+      | unfold exact_store_sem_pre;
+        do 5 (apply exp_ENTAIL; intro);
+        apply andp_ENTAIL; [| apply ENTAIL_refl];
+        unfold local, lift1; intro rho; simpl; normalize;
+        destruct H1 as [WS [HM [HV Heval]]];
+        repeat split; auto;
+        intros ge ve te m rho0 Hsub Hrho0 TC' HB0;
+        eapply Heval; eauto; eapply semax_lemmas.typecheck_environ_sub; eauto]].
     apply orp_ENTAIL.
     - apply exp_ENTAIL; intro sh.
       apply andp_ENTAIL; [apply ENTAIL_refl |].
@@ -1846,7 +2073,8 @@ Definition SETpre CS Delta id e P :=
       !! (e = Ecast e1 t1 /\ typeof_temp Delta id = @Some type t1 /\ cast_pointer_to_bool (typeof e1) t1 = false /\ readable_share sh) &&
       |> (@tc_lvalue CS Delta e1 && local ((` (tc_val t1)) (` (eval_cast (typeof e1) t1 v2))) &&
           ((` (mapsto sh (typeof e1))) (@eval_lvalue CS e1) (` v2) * @TT (LiftEnviron mpred) (@LiftNatDed' mpred Nveric)) &&
-          @subst mpred id (` (force_val (sem_cast (typeof e1) t1 v2))) P)).
+          @subst mpred id (` (force_val (sem_cast (typeof e1) t1 v2))) P))
+  || @exact_load_sem_pre CS Delta id e P.
 
 Definition ASSIGNpre (CS: compspecs) Delta e1 e2 P: environ -> mpred :=
   ((EX sh : share,
@@ -1870,7 +2098,7 @@ Definition ASSIGNpre (CS: compspecs) Delta e1 e2 P: environ -> mpred :=
                       ((` decode_encode_val)
                          ((` force_val)
                             ((` (sem_cast (typeof e2) (typeof e1))) (eval_expr e2)))
-                          (` ch) (` ch') (` v'))) P))))) || @exact_store_pre CS Delta e1 e2 P.
+                          (` ch) (` ch') (` v'))) P))))) || (@exact_store_pre CS Delta e1 e2 P || @exact_store_sem_pre CS Delta e1 e2 P).
 
 Definition STOREpre CS Delta e1 e2 P := (EX sh : share,
      !! writable_share sh &&
@@ -2044,7 +2272,15 @@ Proof.
     - eapply semax_pre; [| apply AuxDefs.semax_return]. solve_andp. 
   + apply semax_pre with  (andp (SETpre CS Delta id e P) (SETpre CS' Delta id e P)).
     - simpl. intros rho. apply derives_extract_prop; intros TEDelta.
-      apply andp_right. apply derives_refl. unfold SETpre; simpl. apply orp_derives.
+      apply andp_right. apply derives_refl. unfold SETpre; simpl.
+      apply orp_derives; [| unfold exact_load_sem_pre; simpl;
+        do 8 (apply exp_derives; intro);
+        apply andp_derives; [| apply derives_refl];
+        apply prop_derives; intros [He [Hid [HR [HM [HV [Hdec [Hvres Heval]]]]]]];
+        repeat split; auto;
+        intros ge ve te m rho0 Hsub Hrho0 TC0 HB0;
+        eapply Heval; eauto; eapply cenv_sub_trans; [exact (proj1 CSUB) | exact Hsub]].
+      apply orp_derives.
       { apply orp_derives.
         + apply orp_derives.
           - apply later_derives. apply andp_right.
@@ -2104,12 +2340,20 @@ Proof.
   + apply semax_pre with (andp (ASSIGNpre CS Delta e1 e2 P) (ASSIGNpre CS' Delta e1 e2 P)).
     - intros rho. simpl. apply derives_extract_prop; intros TEDelta.
       apply andp_right. apply derives_refl. unfold ASSIGNpre; simpl.
-      apply orp_derives; [| unfold exact_store_pre; simpl;
-        apply exp_derives; intro sh; apply exp_derives; intro ch;
-        normalize; apply later_derives;
-        apply andp_right;
-        [apply andp_left1; apply andp_derives;
-          [apply tc_lvalue_cspecs_sub | apply tc_expr_cspecs_sub]; trivial |]] .
+      apply orp_derives; [| apply orp_derives;
+        [unfold exact_store_pre; simpl;
+          apply exp_derives; intro sh; apply exp_derives; intro ch;
+          normalize; apply later_derives;
+          apply andp_right;
+          [apply andp_left1; apply andp_derives;
+            [apply tc_lvalue_cspecs_sub | apply tc_expr_cspecs_sub]; trivial |]
+        | unfold exact_store_sem_pre; simpl;
+          do 5 (apply exp_derives; intro);
+          apply andp_derives; [| apply derives_refl];
+          apply prop_derives; intros [WS [HM [HV Heval]]];
+          repeat split; auto;
+          intros ge ve te m rho0 Hsub Hrho0 TC0 HB0;
+          eapply Heval; eauto; eapply cenv_sub_trans; [exact (proj1 CSUB) | exact Hsub]]].
       2: {
         apply derives_trans with
           ((!! (@eval_lvalue CS e1 rho = @eval_lvalue CS' e1 rho) &&
@@ -2447,17 +2691,52 @@ Proof.
         unfold closed_wrt_modvars in H.
         rewrite <- modifiedvars_aux.
         auto.
+    - unfold exact_load_sem_pre.
+      do 8 (rewrite exp_sepcon1; apply exp_derives; intro).
+      normalize.
+      apply andp_right.
+      * eapply derives_trans; [apply sepcon_derives; [apply andp_left1, derives_refl | apply derives_refl] |].
+        unfold local, lift1; intro rho; simpl.
+        rewrite <- (andp_TT (prop _)) at 1; normalize.
+      * eapply derives_trans; [apply sepcon_derives; [apply andp_left2, derives_refl | apply derives_refl] |].
+        eapply derives_trans; [apply sepcon_derives; [apply derives_refl |]; apply now_later |].
+        rewrite <- later_sepcon.
+        apply later_derives.
+        apply andp_right.
+        -- eapply derives_trans; [apply sepcon_derives; [| apply derives_refl]; apply andp_left1, derives_refl |].
+           intro rho; simpl; rewrite sepcon_assoc.
+           apply sepcon_derives; auto.
+        -- eapply derives_trans; [apply sepcon_derives; [| apply derives_refl]; apply andp_left2, derives_refl |].
+           rewrite subst_sepcon.
+           rewrite (closed_wrt_subst _ _ F); auto.
+           unfold closed_wrt_modvars in H.
+           rewrite <- modifiedvars_aux.
+           auto.
   + rewrite frame_normal.
     eapply semax_pre; [| apply AuxDefs.semax_store_store_union_hack_backward].
     apply andp_left2.
-    rewrite distrib_orp_sepcon.
-    apply orp_derives; [| unfold exact_store_pre;
-      rewrite exp_sepcon1; apply exp_derives; intro sh;
-      rewrite exp_sepcon1; apply exp_derives; intro ch;
-      normalize;
-      eapply derives_trans; [apply sepcon_derives; [apply derives_refl |]; apply now_later |];
-      rewrite <- later_sepcon; apply later_derives;
-      apply andp_right].
+    rewrite !distrib_orp_sepcon.
+    apply orp_derives; [| apply orp_derives;
+      [unfold exact_store_pre;
+        rewrite exp_sepcon1; apply exp_derives; intro sh;
+        rewrite exp_sepcon1; apply exp_derives; intro ch;
+        normalize;
+        eapply derives_trans; [apply sepcon_derives; [apply derives_refl |]; apply now_later |];
+        rewrite <- later_sepcon; apply later_derives;
+        apply andp_right
+      | unfold exact_store_sem_pre;
+        do 5 (rewrite exp_sepcon1; apply exp_derives; intro);
+        normalize;
+        apply andp_right;
+        [eapply derives_trans; [apply sepcon_derives; [apply andp_left1, derives_refl | apply derives_refl] |];
+         unfold local, lift1; intro rho; simpl; rewrite <- (andp_TT (prop _)) at 1; normalize
+        | eapply derives_trans; [apply sepcon_derives; [apply andp_left2, derives_refl | apply derives_refl] |];
+          eapply derives_trans; [apply sepcon_derives; [apply derives_refl |]; apply now_later |];
+          rewrite <- later_sepcon; apply later_derives;
+          rewrite sepcon_assoc; apply sepcon_derives; auto;
+          rewrite <- (emp_wand F) at 1;
+          eapply derives_trans; [apply wand_frame_hor |];
+          apply wand_derives; [rewrite sepcon_emp; auto | auto]]]].
     2: {
       eapply derives_trans; [apply sepcon_derives; [| apply derives_refl]; apply andp_left1, derives_refl |].
       intro rho; simpl; constructor.
@@ -2472,7 +2751,6 @@ Proof.
       eapply derives_trans; [apply wand_frame_hor |].
       apply wand_derives; [rewrite sepcon_emp; auto | auto].
     }
-    rewrite distrib_orp_sepcon.
     apply orp_derives.
     - rewrite exp_sepcon1; apply exp_derives; intros sh.
       normalize.
@@ -2775,6 +3053,12 @@ End DeepEmbeddedMinimumSeparationLogic.
 
 Definition exact_store_backward := @DeepEmbeddedMinimumSeparationLogic.exact_store_backward.
 Definition semax_store_exact := @DeepEmbeddedMinimumSeparationLogic.semax_store_exact.
+Definition exact_store_sem_backward := @DeepEmbeddedMinimumSeparationLogic.exact_store_sem_backward.
+Definition semax_store_exact_sem := @DeepEmbeddedMinimumSeparationLogic.semax_store_exact_sem.
+Definition exact_load_sem_backward := @DeepEmbeddedMinimumSeparationLogic.exact_load_sem_backward.
+Definition semax_load_exact_sem := @DeepEmbeddedMinimumSeparationLogic.semax_load_exact_sem.
+Definition semax_body_widen := @AuxDefs.semax_body_widen.
+Definition semax_func_cons_widen := @DeepEmbeddedMinimumSeparationLogic.semax_func_cons_widen.
 
 Module DeepEmbeddedPracticalLogic <: PRACTICAL_CLIGHT_SEPARATION_HOARE_LOGIC.
 

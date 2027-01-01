@@ -717,7 +717,8 @@ CVFILES = $(patsubst %.c,$(PROGSDIR)/%.v,$(C_FILES))
 CVOFILES = $(patsubst %.c,$(PROGSDIR)/%.vo,$(C_FILES))
 
 FUSION_TEST_FILES=seed_program.v seed_union_rw.v bridges.v union_exact_seed_interface.v \
-  union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v
+  union_exact_seed_support.v union_exact_seed_spec.v verif_fusion.v fusion_checks.v views_client.v \
+  exact_sentinel.v
 PROGS64_FILES=$(V64_ORDINARY) incr.v
 
 ifeq ($(BITSIZE),64)

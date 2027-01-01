@@ -218,6 +218,19 @@ forall Espec ts (x:dependent_type_functor_rec ts A mpred),
       (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) (stackframe_of f))
 end.
 
+Definition semax_body_widen
+   (w: ident -> bool)
+   (V: varspecs) (G: funspecs) {C: compspecs} (f: function) (spec: ident * funspec): Prop :=
+match spec with (_, mk_funspec fsig cc A P Q _ _) =>
+  fst fsig = map snd (fst (fn_funsig f)) /\
+  snd fsig = snd (fn_funsig f) /\
+forall Espec ts (x:dependent_type_functor_rec ts A mpred),
+  semax Espec (func_tycontext_widen w f V G nil)
+      (fun rho => close_precondition (map fst f.(fn_params)) (P ts x) rho * stackframe_of f rho)
+       f.(fn_body)
+      (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) (stackframe_of f))
+end.
+
 Definition genv_contains (ge: Genv.t Clight.fundef type) (fdecs : list (ident * Clight.fundef)) : Prop :=
  forall id f, In (id,f) fdecs ->
               exists b, Genv.find_symbol ge id = Some b /\ Genv.find_funct_ptr ge b = Some f.
@@ -499,8 +512,27 @@ Proof.
   rewrite <- TTL1; trivial.
 Qed.
 
-Lemma semax_func_cons
-     fs id f fsig cc (A: TypeTree) P Q NEP NEQ (V: varspecs) (G G': funspecs) {C: compspecs} ge b :
+Lemma semax_body_widen_type_of_function {w V G cs f i phi}
+      (SB : @semax_body_widen w V G cs f (i, phi))
+      (CC: fn_callconv f = callingconvention_of_funspec phi):
+type_of_function f = type_of_funspec phi.
+Proof.
+  destruct phi as [[? ?] ? ? ? ? ? ?]. destruct SB as [? [? _]].
+  unfold type_of_function; simpl in *. subst.
+  rewrite <- TTL1; trivial.
+Qed.
+
+Lemma tycontext_sub_func_tycontext'_widen : forall w f Delta1 Delta2,
+  tycontext_sub (func_tycontext' f Delta1) (func_tycontext' f Delta2) ->
+  tycontext_sub (func_tycontext'_widen w f Delta1) (func_tycontext'_widen w f Delta2).
+Proof.
+  intros w f Delta1 Delta2 [_ [Hv [Hr [Hg [Hs Ha]]]]].
+  repeat split; simpl in *; auto.
+  intro id. destruct ((make_tycontext_t (fn_params f) (widen_ptr_temps w (fn_temps f))) ! id); auto.
+Qed.
+
+Lemma semax_func_cons_widen
+     w fs id f fsig cc (A: TypeTree) P Q NEP NEQ (V: varspecs) (G G': funspecs) {C: compspecs} ge b :
   andb (id_in_list id (map (@fst _ _) G))
   (andb (negb (id_in_list id (map (@fst ident Clight.fundef) fs)))
     (semax_body_params_ok f)) = true ->
@@ -512,7 +544,7 @@ Lemma semax_func_cons
    f.(fn_callconv) = cc ->
    Genv.find_symbol ge id = Some b ->
    Genv.find_funct_ptr ge b = Some (Internal f) ->
-  semax_body V G f (id, mk_funspec fsig cc A P Q NEP NEQ) ->
+  semax_body_widen w V G f (id, mk_funspec fsig cc A P Q NEP NEQ) ->
   semax_func V G ge fs G' ->
   semax_func V G ge ((id, Internal f)::fs)
        ((id, mk_funspec fsig cc A P Q NEP NEQ)  :: G').
@@ -524,7 +556,7 @@ apply andb_true_iff in H'.
 destruct H' as [Hni H].
 split3.
 { econstructor 2; auto.
-  eapply semax_body_type_of_function. apply SB. apply Hcc. }
+  eapply semax_body_widen_type_of_function. apply SB. apply Hcc. }
 { apply id_in_list_true in Hin. rewrite negb_true_iff in Hni.
   hnf; intros. destruct H0; [ symmetry in H0; inv H0 | apply (Hfs _ _ H0)].
   exists b; split; trivial. }
@@ -543,7 +575,7 @@ destruct (eq_dec  (Vptr b Ptrofs.zero) v) as [?H|?H].
 * (* Vptr b Ptrofs.zero = v *)
 subst v.
 right.
-exists b; exists f.
+exists b; exists f; exists w.
 split.
 +
 apply andb_true_iff in H.
@@ -567,7 +599,7 @@ destruct (eq_dec id id').
    simpl in FS'.
    elim (Genv.global_addresses_distinct ge' n0 H0 FS'); trivial.
 +
-intros Delta' CS' ? k NK EK HDelta' ? w KW EW CSUB.
+intros Delta' CS' ? k NK EK HDelta' ? w0 KW EW CSUB.
 intros ts x.
 simpl in H1. specialize (H0 id); unfold fundef in H0; simpl in H0. rewrite Hb1 in H0; simpl in H0.
 pose proof (semax_func_cons_aux (Build_genv ge' cenv_cs) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ H0 Hni HfsG' H1).
@@ -585,10 +617,12 @@ simpl in EK, EW; subst.
 clear - SB NK KW HDelta' X.
 rewrite semax_fold_unfold in SB|-*. intros gx DD CS' ? u WU EU [SUB GX] ? v UV EV BEL.
 simpl in EU, EV; subst.
-assert (HDD: tycontext_sub (func_tycontext f V G nil) DD).
-{ unfold func_tycontext, func_tycontext'. simpl.
-eapply tycontext_sub_trans; eauto. }
-assert (WV: @necR nat ag_nat w v). { eapply necR_trans.  apply WU. apply UV. }
+assert (HDD: tycontext_sub (func_tycontext_widen w f V G nil) DD).
+{ eapply tycontext_sub_trans; [| exact SUB].
+  change (func_tycontext_widen w f V G nil)
+    with (func_tycontext'_widen w f (nofunc_tycontext V G)).
+  apply tycontext_sub_func_tycontext'_widen. apply HDelta'. }
+assert (WV: @necR nat ag_nat w0 v). { eapply necR_trans.  apply WU. apply UV. }
 specialize (SB gx DD CS' _ _ KW (eq_refl _) (conj HDD GX) _ _ WV (eq_refl _) BEL).
 revert SB.
 eapply allp_derives; intro kk.
@@ -613,6 +647,29 @@ destruct (peq id' id); subst.
 - specialize (H0 id); unfold fundef in H0; simpl in H0.
   destruct B as [? [? ?]]. rewrite Hb1 in H0; simpl in H0. unfold fundef in H3; simpl in H3; congruence.
 - exists id', NEP', NEQ'; split; auto.
+Qed.
+
+Lemma semax_func_cons
+     fs id f fsig cc (A: TypeTree) P Q NEP NEQ (V: varspecs) (G G': funspecs) {C: compspecs} ge b :
+  andb (id_in_list id (map (@fst _ _) G))
+  (andb (negb (id_in_list id (map (@fst ident Clight.fundef) fs)))
+    (semax_body_params_ok f)) = true ->
+  Forall
+     (fun it : ident * type =>
+      complete_type cenv_cs (snd it) =
+      true) (fn_vars f) ->
+   var_sizes_ok cenv_cs (f.(fn_vars)) ->
+   f.(fn_callconv) = cc ->
+   Genv.find_symbol ge id = Some b ->
+   Genv.find_funct_ptr ge b = Some (Internal f) ->
+  semax_body V G f (id, mk_funspec fsig cc A P Q NEP NEQ) ->
+  semax_func V G ge fs G' ->
+  semax_func V G ge ((id, Internal f)::fs)
+       ((id, mk_funspec fsig cc A P Q NEP NEQ)  :: G').
+Proof.
+  intros H' COMPLETE Hvars Hcc Hb1 Hb2 SB SF.
+  eapply semax_func_cons_widen with (w := fun _ => false); eauto.
+  unfold semax_body_widen. rewrite func_tycontext_widen_false. exact SB.
 Qed.
 
 (* EXPERIMENT
@@ -1710,7 +1767,7 @@ destruct H5 as [H5|H5].
 -
 (* internal case *)
 hnf in H5.
-destruct H5 as [b' [f' [[H5 [H9 H10]] H11]]].
+destruct H5 as [b' [f' [w [[H5 [H9 H10]] H11]]]].
 symmetry in H5; inv H5.
 inversion2 Eb H9. rename f' into f.
 rename Eb into H7.
@@ -1724,7 +1781,7 @@ specialize (H11 (level jm)).
 spec H11. apply later_nat; clear; lia.
   rewrite semax_fold_unfold in H11.
 
-specialize (H11 psi (func_tycontext' f Delta) CS _ _ (necR_refl _) (ext_refl _)
+specialize (H11 psi (func_tycontext'_widen w f Delta) CS _ _ (necR_refl _) (ext_refl _)
      (conj (tycontext_sub_refl _) (conj cenv_sub_refl HGG))
       _ _ (necR_refl _) (ext_refl _)).
   spec H11.
@@ -1739,10 +1796,10 @@ specialize (H11 psi (func_tycontext' f Delta) CS _ _ (necR_refl _) (ext_refl _)
 red. red. red. intros ek vl te ve.
 set (rhox := construct_rho (filter_genv psi) ve te).
 cbv zeta.
-cut ((!! guard_environ (func_tycontext' f Delta) f rhox &&
+cut ((!! guard_environ (func_tycontext'_widen w f Delta) f rhox &&
  (stackframe_of' cenv_cs f rhox *
   bind_ret vl (fn_return f) (Q ts a) rhox *
-  TT) && funassert (func_tycontext' f Delta) rhox >=>
+  TT) && funassert (func_tycontext'_widen w f Delta) rhox >=>
  assert_safe Espec psi f ve te (exit_cont EK_return vl Kstop) rhox)
   (level jm)). {
   clearbody rhox; clear.
@@ -1770,7 +1827,7 @@ cut ((!! guard_environ (func_tycontext' f Delta) f rhox &&
     rewrite predicates_sl.sepcon_comm in H9.
    rewrite Hret in *.
    hnf; intros.
-   destruct (can_free_list Delta TT f jm0
+   destruct (can_free_list_widen w Delta TT f jm0
                        psi ve te)
      as [m2 ?].
   - destruct H10 as [_ [_ [? _]]]; auto.
@@ -1785,7 +1842,7 @@ cut ((!! guard_environ (func_tycontext' f Delta) f rhox &&
             ve te) in *.
      destruct H10 as [COMPLETE [_ [H17' _]]].
   assert (H10:=I).
- assert (SFFB := stackframe_of_freeable_blocks Delta f rho' (globalenv prog) ve
+ assert (SFFB := stackframe_of_freeable_blocks_widen w Delta f rho' (globalenv prog) ve
      HGG COMPLETE H17'  (eq_refl _) H8).
   subst a'.
   exploit (@predicates_sl.sepcon_derives rmap _ _ _ _); [ | | apply H9 |].
@@ -1902,7 +1959,7 @@ assert (H23: app_pred (fungassert Delta (filter_genv psi, args)) (m_phi jm'')).
  -
   rewrite (age_jm_dry H20x) in H15.
   clear m_sat_Pa m_funassert.
-  eapply semax_call_typecheck_environ
+  eapply semax_call_typecheck_environ_widen
    with (jm := jm2); try eassumption.
  +
   erewrite <- age_jm_dry by apply H13;  eassumption.

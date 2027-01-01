@@ -103,6 +103,30 @@ ordinary ownership
 对重叠的多个可读视图使用蕴含/`&&`，不要用 `*` 伪造重复所有权。新客户端回归把
 低字、高字、宽读和原 exact 资源用合取放在一起，并保留独立 frame，验证这条用法。
 
+## 5.1 精确 Sentinel 读写与按函数可选 `fn_temps` 放宽
+
+针对 Rust / Eurydice 等编译到 Clight 的代码（例如空 `Vec` 的非零对齐哨兵指针
+`(char *)(uintptr_t)align`），`VST.floyd.FusionStore` 额外提供零新公理的语义级
+精确读写规则与按函数可选的临时变量放宽接口：
+
+- `semax_store_exact_sem` / `semax_load_exact_sem`：直接基于 CompCert
+  `Clight.eval_lvalue` / `Clight.eval_expr` / `Cop.sem_cast` 写入或读取 `exact_mapsto`，
+  不经由 `tc_val (tptr _)` 拒绝非零整数哨兵值。
+- 桥接引理：`decode_encode_Mptr`、`exact_mapsto_derives_mapsto_`（回收为普通
+  `mapsto_` 以便栈帧释放）、`exact_mapsto_to_mapsto`（当值满足 `tc_val`，例如真实
+  `Vptr` 时恢复普通强类型 `mapsto`）。
+- 按函数可选的 `fn_temps` 放宽：`widen_ptr_temps` / `func_tycontext_widen`、
+  `semax_body_widen`、`semax_func_cons_widen`。仅将指定谓词 `w : ident -> bool`
+  选中的 `Tpointer` 临时变量（`fn_temps`，绝不改 `fn_params`）放宽为
+  `int_or_ptr_type`，保持原有 `semax_body` / `semax_func_cons` 完全不变，并直接
+  并入 `semax_func` → `semax_prog` → `semax_prog_sound`。
+
+**明确适用边界**：该机制完整覆盖**在结构体字段中传递**的非零对齐哨兵（通过指向结构体的
+合法 `Vptr` 传参，在函数体内加载到放宽后的临时变量、跨 `;` 赋值或指针类型转换、并最终
+回收栈帧）；不改变 `Scall` / `Sreturn` 上裸 `Tpointer` 参数或返回值的 `tc_val` 检查。
+若程序需要将非零哨兵作为裸指针跨越函数调用边界传递，仍需在调用契约或 `Scall`/`Sreturn`
+层面单独处理。回归用例见 `progs64/fusion/exact_sentinel.v`。
+
 ## 6. 标准 opam 安装
 
 维护分支为 `fusion/vst-2.16`。使用独立环境和标准 opam，不需要专属安装器或发布清单：
