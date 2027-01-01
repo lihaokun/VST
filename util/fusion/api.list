@@ -1,5 +1,16 @@
 VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_store_exact
+VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_store_exact_sem
+VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_load_exact_sem
+VST.floyd.SeparationLogicAsLogicSoundness.MainTheorem.semax_func_cons_widen
 VST.floyd.FusionStore.semax_store_exact_nth_ram
+VST.floyd.FusionStore.decode_encode_Mptr
+VST.floyd.FusionStore.exact_mapsto_derives_mapsto_
+VST.floyd.FusionStore.exact_mapsto_to_mapsto
+VST.floyd.FusionStore.semax_store_exact_sem
+VST.floyd.FusionStore.semax_load_exact_sem
+VST.floyd.FusionStore.semax_body_widen
+VST.floyd.FusionStore.semax_body_widen_intro
+VST.floyd.FusionStore.semax_func_cons_widen
 VST.floyd.FusionViews64.exact_Mint64_has_low32_mapsto_le
 VST.floyd.FusionViews64.exact_Mint64_has_high32_mapsto_le
 VST.floyd.FusionViews64.exact_Mint64_has_mapsto

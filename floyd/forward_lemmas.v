@@ -117,7 +117,7 @@ destruct (peq j id); subst.
   assert (bb = b). 
   { clear - GfsB Gfs BB. specialize (Gfs id); unfold sub_option, Clight.fundef in *.
     rewrite GfsB in Gfs. destruct ge'. simpl in *. rewrite Gfs in BB. inv BB; trivial. }
-  subst bb. right. simpl. exists b, ifunc.
+  subst bb. right. simpl. exists b, ifunc, (fun _ => false).
   specialize (Gffp b).
   unfold Clight.fundef in *. simpl in *. rewrite GffpB in Gffp. simpl in Gffp.
   repeat split; trivial.

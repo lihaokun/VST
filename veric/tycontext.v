@@ -13,6 +13,7 @@ Require Export VST.veric.lift.
 Require Export VST.veric.mpred.
 
 Require Import VST.veric.seplog. (*for definition of tycontext*)
+Require Import VST.veric.Cop2.
 
 Fixpoint modifiedvars' (c: statement) (S: idset) : idset :=
  match c with
@@ -116,6 +117,65 @@ Definition func_tycontext' (func: function) (Delta: tycontext) : tycontext :=
 
 Definition func_tycontext (func: function) (V: varspecs) (G: funspecs) (A:list (ident * Annotation)): tycontext :=
   make_tycontext (func.(fn_params)) (func.(fn_temps)) (func.(fn_vars)) (func.(fn_return)) V G A.
+
+Definition widen_ptr_temps (w : ident -> bool) (temps : list (ident * type)) : list (ident * type) :=
+  map (fun idt =>
+    match idt with
+    | (id, Ctypes.Tpointer _ _) => if w id then (id, Cop2.int_or_ptr_type) else idt
+    | _ => idt
+    end) temps.
+
+Lemma widen_ptr_temps_false : forall temps,
+  widen_ptr_temps (fun _ => false) temps = temps.
+Proof.
+  induction temps as [| [id [| | | | | | | |]] tl IH]; simpl; f_equal; auto.
+Qed.
+
+Lemma map_fst_widen_ptr_temps : forall w temps,
+  map fst (widen_ptr_temps w temps) = map fst temps.
+Proof.
+  induction temps as [| [id [| | | | | | | |]] tl IH]; simpl; auto;
+  try (destruct (w id)); simpl; f_equal; auto.
+Qed.
+
+Lemma In_widen_ptr_temps_inv : forall w temps id ty,
+  In (id, ty) (widen_ptr_temps w temps) ->
+  exists ty0, In (id, ty0) temps.
+Proof.
+  induction temps as [| [i t] tl IH]; simpl; intros id ty Hin; [contradiction |].
+  destruct Hin as [Heq | Hin].
+  - destruct t; try (inv Heq; eexists; left; reflexivity).
+    destruct (w i); inv Heq; eexists; left; reflexivity.
+  - destruct (IH _ _ Hin) as [ty0 H0]; exists ty0; right; exact H0.
+Qed.
+
+Definition func_tycontext'_widen (w : ident -> bool) (func : function) (Delta : tycontext) : tycontext :=
+  mk_tycontext
+    (make_tycontext_t (fn_params func) (widen_ptr_temps w (fn_temps func)))
+    (make_tycontext_v (fn_vars func))
+    (fn_return func)
+    (glob_types Delta)
+    (glob_specs Delta)
+    (annotations Delta).
+
+Definition func_tycontext_widen (w : ident -> bool) (func : function)
+    (V : varspecs) (G : funspecs) (A : list (ident * Annotation)) : tycontext :=
+  make_tycontext (func.(fn_params)) (widen_ptr_temps w (func.(fn_temps)))
+    (func.(fn_vars)) (func.(fn_return)) V G A.
+
+Lemma func_tycontext'_widen_false : forall func Delta,
+  func_tycontext'_widen (fun _ => false) func Delta = func_tycontext' func Delta.
+Proof.
+  intros. unfold func_tycontext'_widen, func_tycontext'.
+  rewrite widen_ptr_temps_false. reflexivity.
+Qed.
+
+Lemma func_tycontext_widen_false : forall func V G A,
+  func_tycontext_widen (fun _ => false) func V G A = func_tycontext func V G A.
+Proof.
+  intros. unfold func_tycontext_widen, func_tycontext.
+  rewrite widen_ptr_temps_false. reflexivity.
+Qed.
 
 Definition nofunc_tycontext (V: varspecs) (G: funspecs) : tycontext :=
    make_tycontext nil nil nil Ctypes.Tvoid V G nil.

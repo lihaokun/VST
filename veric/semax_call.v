@@ -593,8 +593,8 @@ intros. rewrite PTree.gsspec. if_tac. subst. inv H. tauto.
 auto.
 Qed.
 
-Lemma semax_call_typecheck_environ:
-  forall (Delta : tycontext) (args: list val) (psi : genv)
+Lemma semax_call_typecheck_environ_widen:
+  forall (w : ident -> bool) (Delta : tycontext) (args: list val) (psi : genv)
            (jm : juicy_mem) (b : block) (f : function)
      (H17 : list_norepet (map fst (fn_params f) ++ map fst (fn_temps f)))
      (H17' : list_norepet (map fst (fn_vars f)))
@@ -611,7 +611,7 @@ Lemma semax_call_typecheck_environ:
    (TC8 : tc_vals (snd (split (fn_params f))) args)
    (H21 : bind_parameter_temps (fn_params f) args
               (create_undef_temps (fn_temps f)) = Some te'),
-   typecheck_environ (func_tycontext' f Delta)
+   typecheck_environ (func_tycontext'_widen w f Delta)
       (construct_rho (filter_genv psi) ve' te').
 Proof. assert (H1:= True).
  intros.
@@ -623,7 +623,7 @@ split3.
 clear H H1 H15.
 unfold typecheck_temp_environ in *. intros. simpl.
 unfold temp_types in *. simpl in *.
-apply func_tycontext_t_sound in H; auto.
+apply func_tycontext_t_sound in H; [| rewrite map_fst_widen_ptr_temps; auto].
  clear - H21 H TC8 H17.
 
 destruct H. (*in params*)
@@ -650,6 +650,7 @@ generalize dependent args. generalize dependent te'.
 }
 
 (*In temps*)
+destruct (In_widen_ptr_temps_inv _ _ _ _ H) as [ty0 H0]; clear H; rename H0 into H.
 apply list_norepet_app in H17. destruct H17 as [? [? ?]].
 generalize dependent (fn_params f). generalize dependent args.
 generalize dependent te'.
@@ -684,7 +685,7 @@ apply H2. auto. right. auto. auto.
 simpl in *.
 unfold typecheck_var_environ in *. intros.
 simpl in *. unfold typecheck_var_environ in *.
-unfold func_tycontext' in *. unfold var_types in *.
+unfold func_tycontext'_widen in *. unfold var_types in *.
 simpl in *.
 rewrite (func_tycontext_v_sound (fn_vars f) id ty); auto.
 transitivity ((exists b, empty_env ! id = Some (b,ty) )\/ In (id,ty) (fn_vars f)).
@@ -734,6 +735,31 @@ intuition (simpl; auto). inv H5. inv H0. tauto.
 apply H4 in H0. apply H1; auto.
 *
 unfold ge_of in *. simpl in *. auto.
+Qed.
+
+Lemma semax_call_typecheck_environ:
+  forall (Delta : tycontext) (args: list val) (psi : genv)
+           (jm : juicy_mem) (b : block) (f : function)
+     (H17 : list_norepet (map fst (fn_params f) ++ map fst (fn_temps f)))
+     (H17' : list_norepet (map fst (fn_vars f)))
+     (H16 : Genv.find_funct_ptr psi b = Some (Internal f))
+     (ve' : env) (jm' : juicy_mem) (te' : temp_env)
+     (H15 : alloc_variables psi empty_env (m_dry jm) (fn_vars f) ve' (m_dry jm'))
+     (TC5: typecheck_glob_environ (filter_genv psi) (glob_types Delta))
+   (H : forall (b : ident) (b0 : funspec) (a' a'' : rmap),
+    necR (m_phi jm') a' -> ext_order a' a'' ->
+    (glob_specs Delta) ! b = Some b0 ->
+    exists b1 : block,
+        filter_genv psi b = Some b1 /\
+        func_at b0 (b1,0) a'')
+   (TC8 : tc_vals (snd (split (fn_params f))) args)
+   (H21 : bind_parameter_temps (fn_params f) args
+              (create_undef_temps (fn_temps f)) = Some te'),
+   typecheck_environ (func_tycontext' f Delta)
+      (construct_rho (filter_genv psi) ve' te').
+Proof.
+  intros. rewrite <- func_tycontext'_widen_false.
+  eapply semax_call_typecheck_environ_widen; eauto.
 Qed.
 
 Lemma free_juicy_mem_level:
@@ -870,13 +896,13 @@ Proof.
     auto.
 Qed.
 
-Lemma stackframe_of_freeable_blocks {CS}:
-  forall Delta f rho ge ve,
+Lemma stackframe_of_freeable_blocks_widen {CS}:
+  forall w Delta f rho ge ve,
       cenv_sub (@cenv_cs CS) (genv_cenv ge) ->
       Forall (fun it => complete_type cenv_cs (snd it) = true) (fn_vars f) ->
       list_norepet (map fst (fn_vars f)) ->
       ve_of rho = make_venv ve ->
-      guard_environ (func_tycontext' f Delta) f rho ->
+      guard_environ (func_tycontext'_widen w f Delta) f rho ->
        stackframe_of f rho |-- freeable_blocks (blocks_of_env ge ve).
 Proof.
   intros until ve.
@@ -884,7 +910,7 @@ Proof.
  intros.
  destruct H1. destruct H2 as [H7 _].
  unfold stackframe_of.
- unfold func_tycontext' in H1.
+ unfold func_tycontext'_widen in H1.
  unfold typecheck_environ in H1.
  destruct H1 as [_ [?  _]].
  rewrite H0 in H1.
@@ -988,6 +1014,20 @@ end.
  destruct H7; auto. inv H6; congruence.
 Qed.
 
+Lemma stackframe_of_freeable_blocks {CS}:
+  forall Delta f rho ge ve,
+      cenv_sub (@cenv_cs CS) (genv_cenv ge) ->
+      Forall (fun it => complete_type cenv_cs (snd it) = true) (fn_vars f) ->
+      list_norepet (map fst (fn_vars f)) ->
+      ve_of rho = make_venv ve ->
+      guard_environ (func_tycontext' f Delta) f rho ->
+       stackframe_of f rho |-- freeable_blocks (blocks_of_env ge ve).
+Proof.
+  intros Delta f rho ge ve HGG COMPLETE Hnr Hve Hge.
+  rewrite <- func_tycontext'_widen_false in Hge.
+  eapply stackframe_of_freeable_blocks_widen; eauto.
+Qed.
+
 Definition maybe_retval (Q: assert) retty ret :=
  match ret with
  | Some id => fun rho => !!(tc_val' retty (eval_id id rho)) && Q (get_result1 id rho)
@@ -1035,12 +1075,12 @@ Proof.
     - auto.
 Qed.
 
-Lemma can_free_list {CS}:
-  forall Delta F f jm ge ve te
+Lemma can_free_list_widen {CS}:
+  forall w Delta F f jm ge ve te
   (NOREP: list_norepet (map (@fst _ _) (fn_vars f)))
   (COMPLETE: Forall (fun it => complete_type cenv_cs (snd it) = true) (fn_vars f))
   (HGG: cenv_sub (@cenv_cs CS) (genv_cenv ge)),
-   guard_environ (func_tycontext' f Delta) f
+   guard_environ (func_tycontext'_widen w f Delta) f
         (construct_rho (filter_genv ge) ve te) ->
     (F * stackframe_of f (construct_rho (filter_genv ge)ve te))%pred (m_phi jm) ->
    exists m2, free_list (m_dry jm) (blocks_of_env ge ve) = Some m2.
@@ -1201,6 +1241,21 @@ Proof.
     exists m4.
     rewrite (cenv_sub_sizeof HGG) by auto.
     unfold sizeof in H8; rewrite H8; auto.
+Qed.
+
+Lemma can_free_list {CS}:
+  forall Delta F f jm ge ve te
+  (NOREP: list_norepet (map (@fst _ _) (fn_vars f)))
+  (COMPLETE: Forall (fun it => complete_type cenv_cs (snd it) = true) (fn_vars f))
+  (HGG: cenv_sub (@cenv_cs CS) (genv_cenv ge)),
+   guard_environ (func_tycontext' f Delta) f
+        (construct_rho (filter_genv ge) ve te) ->
+    (F * stackframe_of f (construct_rho (filter_genv ge)ve te))%pred (m_phi jm) ->
+   exists m2, free_list (m_dry jm) (blocks_of_env ge ve) = Some m2.
+Proof.
+  intros Delta F f jm ge ve te NOREP COMPLETE HGG Hge Hmem.
+  rewrite <- func_tycontext'_widen_false in Hge.
+  eapply can_free_list_widen; eauto.
 Qed.
 
 Lemma age_juicy_mem_i:
@@ -2117,6 +2172,7 @@ Qed.
 
 Lemma semax_call_aux2
   (CS : compspecs) (Espec : OracleKind) (Delta : tycontext)
+  (w : ident -> bool)
   (A : TypeTree)
   (P : forall ts : list Type,
      _functor (dependent_type_functor_rec ts (ArgsTT A)) mpred)
@@ -2161,7 +2217,7 @@ Lemma semax_call_aux2
   (TC3 : guard_environ Delta curf rho)
   : app_pred
       (!! closed_wrt_modvars (fn_body f) (fun _ : environ => F0 rho * F rho) &&
-       rguard Espec psi (func_tycontext' f Delta) f
+       rguard Espec psi (func_tycontext'_widen w f Delta) f
          (frame_ret_assert
             (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x))
                               (stackframe_of' cenv_cs f)) (fun _ : environ => F0 rho * F rho))
@@ -2181,11 +2237,11 @@ do 2 pose proof I.
  remember ((construct_rho (filter_genv psi) ve te)) as rho'.
  simpl seplog.sepcon.
  rewrite <- (sepcon_comm (stackframe_of' cenv_cs f rho')).
-cut ((!! guard_environ (func_tycontext' f Delta) f rho' &&
+cut ((!! guard_environ (func_tycontext'_widen w f Delta) f rho' &&
  (stackframe_of' cenv_cs f rho' *
   bind_ret vl
 (fn_return f) (Q ts x) rho' *
-  (F0 rho * F rho)) && funassert (func_tycontext' f Delta) rho' >=>
+  (F0 rho * F rho)) && funassert (func_tycontext'_widen w f Delta) rho' >=>
  assert_safe Espec psi f ve te (exit_cont EK_return vl ctl) rho')
   (level jmx)).
 apply guard_fallthrough_return; auto.
@@ -2217,14 +2273,14 @@ apply guard_fallthrough_return; auto.
     rewrite (sepcon_comm (stackframe_of f _)) in H10.
     repeat rewrite <- sepcon_assoc in H10.
     destruct H10 as [H10 _].
-    eapply can_free_list; try eassumption.
+    eapply can_free_list_widen; try eassumption.
     }
  unfold ctl. fold ctl.
  clear Hora ora P.
  fold ctl.
  destruct FL as [m2 FL2].
  assert (H25: ve_of rho' = make_venv ve) by (subst rho'; reflexivity).
- assert (SFFB := stackframe_of_freeable_blocks Delta _ rho' _ ve HGG COMPLETE H17' H25 H5);
+ assert (SFFB := stackframe_of_freeable_blocks_widen w Delta _ rho' _ ve HGG COMPLETE H17' H25 H5);
    clear HGG COMPLETE.
  clear H25.
  destruct (free_list_juicy_mem_i _ _ _ (F0 rho * F rho * bind_ret vl (fn_return f) (Q ts x) rho') FL2)
@@ -2489,7 +2545,7 @@ simpl (semantics.initial_core _). unfold j_initial_core.
 simpl (semantics.initial_core _). unfold cl_initial_core.
 destruct (Genv.find_funct_ptr psi b) as [f|] eqn:Eb; swap 1 2.
 { exfalso.
-  destruct Believe as [H | (b' & fu & (? & WOB & ASD) & WOBk)].
+  destruct Believe as [H | (b' & fu & w & (? & WOB & ASD) & WOBk)].
   + unfold believe_external in *.
     unfold Genv.find_funct in *. rewrite if_true in H by trivial.
     simpl in Eb, H. rewrite Eb in H. auto.
@@ -2505,7 +2561,7 @@ destruct Believe as [BE|BI].
     destruct BE as [((Es & -> & ASD & _) & ?) _].
     inv Es. f_equal.
  -
-    destruct BI as (b' & fu & (? & WOB & ? & ? & ? & ? & wob & ? & ?) & _).
+    destruct BI as (b' & fu & w & (? & WOB & ? & ? & ? & ? & wob & ? & ?) & _).
     unfold fn_funsig in *. simpl fst in *; simpl snd in *.
     assert (b' = b) by congruence. subst b'.
     simpl in Eb, WOB. assert (f = Internal fu) by congruence. subst.
@@ -2724,7 +2780,7 @@ Proof.
     2: apply laterR_necR; apply age_laterR; constructor.
 
     red in GuardEnv.
-    destruct H5 as [b' [f [[H3a [H3b ?]] H19]]].
+    destruct H5 as [b' [f [w [[H3a [H3b ?]] H19]]]].
     injection H3a; intro; subst b'; clear H3a.
     change (Genv.find_funct psi (Vptr b Ptrofs.zero) = Some (Internal f)) in H3b.
     rewrite H16 in H3b. injection H3b; clear H3b; intros; subst ff.
@@ -2772,7 +2828,7 @@ Proof.
     clear Bel.
 
     spec H19. {
-      eapply semax_call_aux2 with (bl:=nil)(a:=Econst_int Int.zero tint)
+      eapply semax_call_aux2 with (w:=w)(bl:=nil)(a:=Econst_int Int.zero tint)
                                   (Q:=Q)(fsig:=(clientparams,retty)); try apply HR; eauto.
       + apply (ext_join_sub_approx _ (level z)) in H4.
         eapply joins_comm, join_sub_joins_trans; eauto.
@@ -2828,7 +2884,7 @@ Proof.
           remember (split (fn_params f)). destruct p.
           simpl in *. if_tac in H16; try congruence.
           destruct GuardEnv as [[_ [_ TC5]] _].
-          eapply semax_call_typecheck_environ with (jm := jm2); try eassumption.
+          eapply semax_call_typecheck_environ_widen with (jm := jm2); try eassumption.
           + erewrite <- age_jm_dry by apply H13; auto.
           + rewrite snd_split, <- H18; apply TC8.
         - normalize.

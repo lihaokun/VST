@@ -472,7 +472,7 @@ Definition believe_internal_ CS
   (P: forall ts, dependent_type_functor_rec ts (ArgsTT A) mpred)
   (Q: forall ts, dependent_type_functor_rec ts (AssertTT A) mpred) : pred nat :=
   let ce := (@cenv_cs CS) in
-  (EX b: block, EX f: function,
+  (EX b: block, EX f: function, EX w: ident -> bool,
    let specparams := fst fsig in 
    let fparams := fn_params f in
    prop (v = Vptr b Ptrofs.zero /\ Genv.find_funct_ptr gx b = Some (Internal f)
@@ -488,10 +488,10 @@ Definition believe_internal_ CS
      (imp (prop (cenv_sub (@cenv_cs CS) (@cenv_cs CS'))) 
       (ALL ts: list Type,
        ALL x : dependent_type_functor_rec ts A (pred rmap),
-        |> semax (SemaxArg CS' (func_tycontext' f Delta')
+        |> semax (SemaxArg CS' (func_tycontext'_widen w f Delta')
                          (fun rho => (bind_args (f.(fn_params)) (P ts x) rho 
                                               * stackframe_of' (@cenv_cs CS') f rho)
-                                        && funassert (func_tycontext' f Delta') rho)
+                                        && funassert (func_tycontext'_widen w f Delta') rho)
                           (f.(fn_body))
            (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) 
               (stackframe_of' (@cenv_cs CS') f)))) )).
@@ -534,7 +534,7 @@ Definition believe_internal {CS: compspecs} (Espec:  OracleKind)
   (P: forall ts, dependent_type_functor_rec ts (ArgsTT A) mpred)
   (Q: forall ts, dependent_type_functor_rec ts (AssertTT A) mpred): pred nat :=
   let ce := @cenv_cs CS in
-  (EX b: block, EX f: function,
+  (EX b: block, EX f: function, EX w: ident -> bool,
    let specparams := fst fsig in 
    let fparams := fn_params f in
    prop (v = Vptr b Ptrofs.zero /\ Genv.find_funct_ptr gx b = Some (Internal f)
@@ -550,9 +550,9 @@ Definition believe_internal {CS: compspecs} (Espec:  OracleKind)
       (imp (prop (cenv_sub (@cenv_cs CS) (@cenv_cs CS')))
        (ALL ts: list Type,
      ALL x : dependent_type_functor_rec ts A (pred rmap),
-     |> @semax' CS' Espec (func_tycontext' f Delta')
+     |> @semax' CS' Espec (func_tycontext'_widen w f Delta')
                                 (fun rho => (bind_args (f.(fn_params)) (P ts x) rho * stackframe_of' (@cenv_cs CS') f rho)
-                                             && funassert (func_tycontext' f Delta') rho)
+                                             && funassert (func_tycontext'_widen w f Delta') rho)
                                (f.(fn_body))
            (frame_ret_assert (function_body_ret_assert (fn_return f) (Q ts x)) (stackframe_of' (@cenv_cs CS') f))))).
 
@@ -598,6 +598,7 @@ apply subp_allp; intros.
 apply subp_allp; intros.
 apply subp_imp; intros; [ auto 50 with contractive | ].
 apply subp_orp; [ auto 50 with contractive | ].
+apply subp_exp; intros.
 apply subp_exp; intros.
 apply subp_exp; intros.
 auto 50 with contractive.
@@ -850,8 +851,8 @@ Lemma believe_internal_cenv_sub {CS'} gx Delta Delta' v sig cc A P Q
   (CSUB: cenv_sub (@cenv_cs CS) (@cenv_cs CS'))
   (BI: @believe_internal CS Espec gx Delta v sig cc A P Q k):
   @believe_internal CS' Espec gx Delta' v sig cc A P Q k.
-Proof. destruct BI as [b [f [Hv X]]]. 
-  exists b, f; split; [clear X | clear Hv].
+Proof. destruct BI as [b [f [wf [Hv X]]]]. 
+  exists b, f, wf; split; [clear X | clear Hv].
   - simpl; simpl in Hv. intuition.
     + eapply Forall_impl. 2: apply H0. simpl; intros.
        apply (complete_type_cenv_sub CSUB); auto.
@@ -900,8 +901,8 @@ Lemma believe_internal__mono sem gx Delta Delta' v sig cc A P Q
                                 (func_tycontext' f Delta')) k
   (BI: believe_internal_ CS sem gx Delta v sig cc A P Q k):
 (believe_internal_ CS sem gx Delta' v sig cc A P Q) k.
-Proof. destruct BI as [b [f [Hv X]]].
-  exists b, f; split; [trivial | clear Hv].
+Proof. destruct BI as [b [f [wf [Hv X]]]].
+  exists b, f, wf; split; [trivial | clear Hv].
   intros PSI CS' ? w W ? HSUB u WU HU ts x. eapply X; eauto.
   simpl; intros. eapply tycontext_sub_trans. 2: apply HSUB. eauto.
 Qed.
